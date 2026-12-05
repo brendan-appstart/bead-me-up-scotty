@@ -1,4 +1,5 @@
 "use client";
+import { BUILT_IN_STATUS_INFO } from "@/lib/schema";
 import * as React from "react";
 import { Command } from "cmdk";
 import { useRouter } from "next/navigation";
@@ -279,7 +280,7 @@ function PaletteBody({
 
         {!readOnly && page === "status" && activeBead && (
           <Command.Group heading="Set status">
-            {(meta?.statuses ?? []).map((s) => (
+            {(meta?.statuses ?? BUILT_IN_STATUS_INFO).map((s) => (
               <Item
                 key={s.name}
                 dotColor={catColor(s.name, meta?.statuses)}

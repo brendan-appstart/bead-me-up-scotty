@@ -50,10 +50,21 @@ export function Board() {
   const setOrder = useSetOrder(projectId);
   const { prefs: boardPrefs, setPrefs: setBoardPrefs } = useBoardPrefs();
   const orders = React.useMemo(() => orderData?.orders ?? {}, [orderData]);
-  const boardColumns = React.useMemo(() => buildBoardColumns(meta?.statuses), [meta?.statuses]);
   const { filters, setFilters, showArchived, setShowArchived, clearFilters } =
-    useUrlFilters();
+    useUrlFilters(meta?.statuses);
   const { searchParams, updateUrl } = useUrlState();
+  const hasCustomStatuses = meta?.statuses?.some((status) => status.custom) ?? false;
+  const customOnly = hasCustomStatuses && searchParams.get("columns") === "custom";
+  const boardColumns = React.useMemo(
+    () => buildBoardColumns(meta?.statuses, customOnly),
+    [meta?.statuses, customOnly],
+  );
+  const setCustomOnly = (enabled: boolean) => {
+    updateUrl((params) => {
+      if (enabled) params.set("columns", "custom");
+      else params.delete("columns");
+    });
+  };
   // Derived from ALL beads (not the filtered set) so selecting one label
   // doesn't make the remaining options vanish from the dropdown.
   const labelOptions = React.useMemo(() => labelOptionsFrom(beads), [beads]);
@@ -97,6 +108,13 @@ export function Board() {
   );
 
   const visible = React.useMemo(() => beads.filter(matchFilters), [beads, matchFilters]);
+  const statusesInBoard = React.useMemo(
+    () => new Set(boardColumns.map((column) => column.status)),
+    [boardColumns],
+  );
+  const hiddenByLayout = customOnly
+    ? visible.filter((bead) => !statusesInBoard.has(bead.status)).length
+    : 0;
   const columns = React.useMemo(
     () =>
       boardColumns.map((c) => {
@@ -202,7 +220,7 @@ export function Board() {
         <div className="mr-1 flex flex-col gap-px">
           <h1 className="m-0 text-base font-[650] tracking-[-.01em]">Board</h1>
           <span className="text-[11.5px] text-[var(--text-3)]">
-            {visible.length} beads · live from <span className="font-mono">bd list</span>
+            {visible.length - hiddenByLayout} beads · live from <span className="font-mono">bd list</span>
           </span>
         </div>
 
@@ -243,6 +261,13 @@ export function Board() {
           </select>
         </label>
 
+        {hasCustomStatuses && (
+          <label className="flex h-9 flex-shrink-0 items-center gap-2 rounded-[9px] border border-border bg-[var(--surface-2)] px-[10px] text-[12.5px] text-[var(--text-2)]">
+            <input type="checkbox" checked={customOnly} onChange={(event) => setCustomOnly(event.target.checked)} />
+            Custom statuses only
+          </label>
+        )}
+
         {!readOnly && (
           <button
             onClick={() => openCreate()}
@@ -254,6 +279,12 @@ export function Board() {
           </button>
         )}
       </header>
+
+      {hiddenByLayout > 0 && (
+        <p className="px-[22px] pt-2 text-[12px] text-[var(--text-2)]">
+          {hiddenByLayout} {hiddenByLayout === 1 ? "bead with a built-in status is" : "beads with built-in statuses are"} hidden here. They are still available in the List.
+        </p>
+      )}
 
       <div className="bd-scroll min-h-0 flex-1 overflow-x-auto overflow-y-hidden p-[18px_22px]">
         {loading && beads.length === 0 ? (

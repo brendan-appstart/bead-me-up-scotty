@@ -32,7 +32,7 @@ const CATEGORY_COLORS: Record<StatusInfo["category"], string> = {
   frozen: "#64748b",
 };
 
-function customColumns(statuses: readonly StatusInfo[]): BoardColumn[] {
+function customColumns(statuses: readonly StatusInfo[], allowBlocked: boolean): BoardColumn[] {
   return statuses
     .filter((status) => status.custom)
     .map((status) => ({
@@ -42,12 +42,16 @@ function customColumns(statuses: readonly StatusInfo[]): BoardColumn[] {
       cmd: status.name,
       droppable: true,
       status: status.name,
-      test: (b) => b.status === status.name,
+      test: (b, blocked) => b.status === status.name && (allowBlocked || !blocked),
     }));
 }
 
-export function buildBoardColumns(statuses: readonly StatusInfo[] = BUILT_IN_STATUS_INFO): BoardColumn[] {
-  const extras = customColumns(statuses);
+export function buildBoardColumns(
+  statuses: readonly StatusInfo[] = BUILT_IN_STATUS_INFO,
+  customOnly = false,
+): BoardColumn[] {
+  const extras = customColumns(statuses, customOnly);
+  if (customOnly && extras.length > 0) return extras;
   return [
     BUILT_IN_COLUMNS[0],
     BUILT_IN_COLUMNS[1],

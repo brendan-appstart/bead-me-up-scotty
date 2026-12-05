@@ -1,4 +1,4 @@
-import { BEAD_TYPES, type Bead } from "./schema";
+import { BEAD_TYPES, type Bead , BUILT_IN_STATUS_INFO, type StatusInfo } from "./schema";
 import { beadOrigin } from "./attribution";
 
 /**
@@ -51,9 +51,12 @@ function boundedValues(
 }
 
 /** Parse the shared Board/List filters from bookmarkable query parameters. */
-export function filtersFromSearchParams(params: SearchParamsReader): Filters {
+export function filtersFromSearchParams(
+  params: SearchParamsReader,
+  statuses: readonly StatusInfo[] = BUILT_IN_STATUS_INFO,
+): Filters {
   return {
-    status: distinctValues(params, "status"),
+    status: boundedValues(params, "status", statuses.map((status) => status.name)),
     type: boundedValues(params, "type", BEAD_TYPES),
     priority: [...new Set(
       distinctValues(params, "priority")

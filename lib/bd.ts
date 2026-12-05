@@ -12,6 +12,7 @@ import {
   type UpdateInput,
   type DepType,
   type StatusInfo,
+  BUILT_IN_STATUS_INFO,
   statusInfoSchema,
 } from "./schema";
 import type { BeadsStore, DoctorInfo } from "./store";
@@ -30,7 +31,7 @@ export class BdError extends Error {
 
 const statusesResponseSchema = z.object({
   built_in_statuses: z.array(statusInfoSchema),
-  custom_statuses: z.array(statusInfoSchema),
+  custom_statuses: z.array(statusInfoSchema).optional().default([]),
 });
 
 /**
@@ -167,8 +168,16 @@ export function createBdStore(repoPath: string): BeadsStore {
       if (cachedStatuses && now - statusesCachedAt < 30_000) return cachedStatuses;
       if (inflightStatuses) return inflightStatuses;
       inflightStatuses = serializeWrite(repoPath, async () => {
-        const raw = await runBdJson(["statuses"], ro);
-        const parsed = statusesResponseSchema.parse(raw);
+        let parsed: z.infer<typeof statusesResponseSchema>;
+        try {
+          const raw = await runBdJson(["statuses"], ro);
+          parsed = statusesResponseSchema.parse(raw);
+        } catch {
+          console.warn("Could not read Beads status metadata; falling back to built-in statuses");
+          cachedStatuses = BUILT_IN_STATUS_INFO.map((status) => ({ ...status, custom: false }));
+          statusesCachedAt = Date.now();
+          return cachedStatuses;
+        }
         const builtIns = parsed.built_in_statuses.map((status) => ({ ...status, custom: false }));
         const custom = parsed.custom_statuses.map((status) => ({ ...status, custom: true }));
         const seen = new Set<string>();

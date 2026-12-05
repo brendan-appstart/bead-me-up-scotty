@@ -30,7 +30,8 @@ export interface StatusInfo {
 
 export const statusInfoSchema = z.object({
   name: z.string().min(1).max(100),
-  category: z.enum(STATUS_CATEGORIES),
+  category: z.enum([...STATUS_CATEGORIES, "unspecified"]).optional()
+    .transform((value) => value === undefined || value === "unspecified" ? "active" as const : value),
   icon: z.string().optional(),
   description: z.string().optional(),
 });

@@ -1,4 +1,5 @@
 "use client";
+import { BUILT_IN_STATUS_INFO } from "@/lib/schema";
 import * as React from "react";
 import { GateApproval } from "@/components/gate-approval";
 import { AssigneeField } from "@/components/assignee-field";
@@ -517,7 +518,7 @@ function DrawerBody({
                 }
               }}
             >
-              {(meta?.statuses ?? []).map((s) => (
+              {(meta?.statuses ?? BUILT_IN_STATUS_INFO).map((s) => (
                 <option key={s.name} value={s.name}>
                   {statusLabel(s.name)}
                 </option>

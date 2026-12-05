@@ -64,7 +64,7 @@ export function ListView() {
   const columnOrder = React.useMemo(() => boardColumns.map((c) => c.id), [boardColumns]);
 
   const { filters, setFilters, showArchived, setShowArchived, clearFilters } =
-    useUrlFilters();
+    useUrlFilters(meta?.statuses);
   // Derived from ALL beads (not the filtered set) so selecting one label
   // doesn't make the remaining options vanish from the dropdown.
   const labelOptions = React.useMemo(() => labelOptionsFrom(beads), [beads]);

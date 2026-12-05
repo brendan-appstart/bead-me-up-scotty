@@ -435,3 +435,8 @@ team and me decide where to focus our time, and encourages us to keep adding
 updates and making it better. I truly appreciate everyone who shares feedback,
 including through this small usage signal. Seeing that something we've built
 is useful to you is inspiring. Thank you for being part of it.
+
+
+### Custom-only Board layout
+
+If a project defines custom statuses in Beads, turn on **Custom statuses only** in the Board toolbar. A direct link can include `?view=board&columns=custom`. This hides the built-in columns on the Board only and never changes status data. Cards with built-in statuses remain accessible in the List. Projects without custom statuses still show the usual Board. Custom-status cards with unresolved dependencies still appear in their own columns in this layout.
