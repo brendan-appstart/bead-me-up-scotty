@@ -8,6 +8,7 @@ import {
   type Filters,
 } from "@/lib/filters";
 import { useUrlState } from "@/hooks/use-url-state";
+import type { StatusInfo } from "@/lib/schema";
 
 function sameFacets(a: Filters, b: Filters): boolean {
   return (
@@ -21,11 +22,11 @@ function sameFacets(a: Filters, b: Filters): boolean {
 }
 
 /** Shared, URL-backed Board/List filter state. */
-export function useUrlFilters() {
+export function useUrlFilters(statuses?: readonly StatusInfo[]) {
   const { searchParams, updateUrl } = useUrlState();
   const urlFilters = React.useMemo(
-    () => filtersFromSearchParams(searchParams),
-    [searchParams],
+    () => filtersFromSearchParams(searchParams, statuses),
+    [searchParams, statuses],
   );
   // The search box is a controlled input, but useSearchParams can reflect a
   // history update a render later (Next 16.4). Rendering the stale URL value
