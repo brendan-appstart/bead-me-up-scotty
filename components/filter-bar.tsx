@@ -57,20 +57,23 @@ export function FilterBar({
     <>
       {/* An active search widens the collapsed chip so the clear button fits beside the magnifier. */}
       <div className={`relative h-9 max-w-[280px] flex-1 ${filters.search ? "min-w-[68px]" : "min-w-9"}`}>
-        <label className="absolute inset-y-0 left-0 z-10 flex w-full cursor-text items-center gap-[7px] overflow-hidden rounded-[9px] border border-border bg-[var(--surface-2)] px-[11px] transition-[width] duration-150 focus-within:z-30 focus-within:w-[280px] focus-within:shadow-lg">
-          <Icon
-            name="search"
-            size={15}
-            className={`flex-shrink-0 ${filters.search.trim() ? "text-[var(--brand)]" : "text-[var(--text-3)]"}`}
-          />
-          <input
-            ref={searchRef}
-            data-search
-            value={filters.search}
-            onChange={(e) => set({ search: e.target.value })}
-            placeholder="Search beads…  (/)"
-            className="w-full min-w-0 border-none bg-transparent text-[13px] text-[var(--text)] outline-none"
-          />
+        <div className="absolute inset-y-0 left-0 z-10 flex w-full items-center gap-[7px] overflow-hidden rounded-[9px] border border-border bg-[var(--surface-2)] px-[11px] transition-[width] duration-150 focus-within:z-30 focus-within:w-[280px] focus-within:shadow-lg">
+          {/* The label shrinks first when collapsed, hiding the input so no text peeks out beside the clear button. */}
+          <label className="flex h-full min-w-0 flex-1 cursor-text items-center gap-[7px] overflow-hidden">
+            <Icon
+              name="search"
+              size={15}
+              className={`flex-shrink-0 ${filters.search.trim() ? "text-[var(--brand)]" : "text-[var(--text-3)]"}`}
+            />
+            <input
+              ref={searchRef}
+              data-search
+              value={filters.search}
+              onChange={(e) => set({ search: e.target.value })}
+              placeholder="Search beads…  (/)"
+              className="w-full min-w-0 border-none bg-transparent text-[13px] text-[var(--text)] outline-none"
+            />
+          </label>
           {filters.search && (
             <button
               type="button"
@@ -88,7 +91,7 @@ export function FilterBar({
               <Icon name="x" size={11} />
             </button>
           )}
-        </label>
+        </div>
       </div>
 
       <div className="flex items-center gap-[7px]">
