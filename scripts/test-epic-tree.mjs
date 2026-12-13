@@ -65,6 +65,11 @@ try {
 
   const card = (id) => page.locator(`[data-epic-id="${id}"]`);
   const row = (id) => card(id).getByRole("button").first();
+  const headerCount = (text) => page.locator("header").getByText(text).count();
+
+  // The header counts epics only, at any depth: four open epics of five. The
+  // tasks that hang under them are not epics.
+  assert.equal(await headerCount(/^4 of 5 epics/), 1, "the header counts the open epics, not their tasks");
 
   // Collapsed by default, only root epics are cards at all: a nested epic is
   // not rendered until its parent expands, so it cannot be duplicated as a
@@ -102,12 +107,39 @@ try {
   await card("closed-epic").waitFor();
   assert.equal(await page.locator("[data-epic-id]").count(), 3,
     "every visible epic is a card exactly once");
+  assert.equal(await headerCount(/^5 epics/), 1, "with closed epics shown, the header counts all five");
+  await row("closed-epic").click();
+  await card("closed-epic").getByText("Task under the closed epic").waitFor();
+
+  // Hide Closed takes the closed epic away again: the toggle works both ways.
+  await page.getByRole("button", { name: "Hide Closed", exact: true }).click();
+  await card("closed-epic").waitFor({ state: "detached" });
+  assert.equal(await headerCount(/^4 of 5 epics/), 1, "hiding closed epics restores the open count");
+  await page.getByRole("button", { name: "Show Closed", exact: true }).click();
+  await card("closed-epic").waitFor();
   await row("root-epic").click();
   assert.equal(await card("child-epic").count(), 1,
     "the nested epic is not duplicated as a top-level card");
 
+  // Jumping to a nested epic from a List row opens every epic above it, and
+  // they stay open once the focus request has been consumed.
+  await page.goto(`${base}/p/demo`);
+  await page.getByRole("heading", { name: "Board", exact: true }).waitFor();
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await page.locator('[role="button"]').filter({ hasText: "deep-task" })
+    .getByTitle("grandchild-epic · Grandchild epic · P2", { exact: true }).click();
+  await page.getByRole("heading", { name: "Epics", exact: true }).waitFor();
+  await card("grandchild-epic").waitFor();
+  await page.waitForTimeout(2200); // the flash has ended and the request is long gone
+  assert.equal(await card("grandchild-epic").count(), 1, "the focused nested epic stays on screen");
+  for (const id of ["root-epic", "child-epic", "grandchild-epic"]) {
+    assert.equal(await row(id).getAttribute("aria-expanded"), "true", `${id} stays open after the jump`);
+  }
+  await row("child-epic").click();
+  await card("grandchild-epic").waitFor({ state: "detached" });
+
   assert.deepEqual(errors, []);
-  console.log("PASS: nested epic tree, one-level-at-a-time expansion, closed-epic hiding, no duplication, no page errors");
+  console.log("PASS: nested epic tree, one-level-at-a-time expansion, epic-only header count, Show/Hide Closed both ways, a jump to a nested epic keeps its ancestors open, no duplication, no page errors");
 } finally {
   await browser.close();
 }

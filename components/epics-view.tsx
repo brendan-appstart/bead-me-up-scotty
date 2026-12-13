@@ -47,9 +47,16 @@ function LabelChips({ labels, max }: { labels: string[]; max: number }) {
   );
 }
 
-/** Count every epic in a nested tree, at any depth, for the header total. */
+/**
+ * Count the epics in a nested tree, at any depth, for the header total. The
+ * tree also holds each epic's plain tasks as leaves; those are not epics.
+ */
 function countEpicNodes(nodes: EpicTreeNode[]): number {
-  return nodes.reduce((total, node) => total + 1 + countEpicNodes(node.children), 0);
+  return nodes.reduce(
+    (total, node) =>
+      total + (node.bead.issue_type === "epic" ? 1 : 0) + countEpicNodes(node.children),
+    0,
+  );
 }
 
 export function EpicsView({
@@ -87,17 +94,20 @@ export function EpicsView({
     );
   // Nested epic tree (GH #40): an epic whose parent is an epic hangs off that
   // parent instead of also rendering as its own top-level card, so a deep
-  // hierarchy reads as one tree rather than a pile of duplicate cards. "Filter
-  // out closed" (bead 8vm) prunes closed nodes and promotes their open epic
-  // descendants, so hiding a closed epic never hides open work beneath it.
-  // Progress % still counts all children, so it stays accurate. A newly
-  // focused closed epic is kept for the first render; the focus effect then
-  // turns this filter off so the control accurately reflects what is visible.
-  const tree = filterEpicTreeClosed(buildEpicTree(beads), focusEpic?.id);
+  // hierarchy reads as one tree rather than a pile of duplicate cards. With
+  // "Hide closed" on (bead 8vm), closed nodes are pruned and their open epic
+  // descendants promoted, so hiding a closed epic never hides open work
+  // beneath it; with it off, the whole tree shows. Progress % still counts all
+  // children, so it stays accurate. A newly focused closed epic is kept for
+  // the first render; the focus effect then turns the filter off so the
+  // control accurately reflects what is visible.
+  const fullTree = buildEpicTree(beads);
+  const tree = hideClosed ? filterEpicTreeClosed(fullTree, focusEpic?.id) : fullTree;
   const visibleEpics = countEpicNodes(tree);
   // A nested epic is only in the DOM once every epic above it is open, so a
   // focus request must auto-expand the whole ancestor chain, not just the
-  // target epic.
+  // target epic. This covers the first render; the focus effect then writes
+  // the same ids into `expanded`, so they stay open once the request is consumed.
   const focusAncestorIds = new Set(focusEpic ? epicAncestorIds(beads, focusEpic.id) : []);
 
   // Consume each focus request after scrolling. Keeping a handled request in
@@ -112,7 +122,11 @@ export function EpicsView({
     if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
     focusFrame.current = requestAnimationFrame(() => {
       if (focusedEpic?.status === "closed") setHideClosed(false);
-      setExpanded((state) => ({ ...state, [focusEpic.id]: true }));
+      setExpanded((state) => {
+        const next = { ...state, [focusEpic.id]: true };
+        for (const id of epicAncestorIds(beads, focusEpic.id)) next[id] = true;
+        return next;
+      });
       onFocusHandledAction?.();
       focusFrame.current = null;
     });
@@ -144,7 +158,7 @@ export function EpicsView({
     const e = node.bead;
     const { closed, total, pct } = epicProgress(e.id, beads);
     const subEpics = node.children.filter((c) => c.bead.issue_type === "epic");
-    const kids = node.children.filter((c) => c.bead.issue_type !== "epic");
+    const kids = node.children.filter((c) => c.bead.issue_type !== "epic").map((c) => c.bead);
     // Auto-expand the epic we jumped to (until the user toggles it), plus the
     // ancestor chain that keeps a nested target in the DOM at all.
     const isOpen =
