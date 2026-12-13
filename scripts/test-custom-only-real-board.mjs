@@ -1,5 +1,6 @@
 // Run against two isolated, real bd projects: one with custom statuses and one without.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 
 const { SCOTTY_CUSTOM_BOARD_URL: customUrl, SCOTTY_PLAIN_BOARD_URL: plainUrl,
@@ -13,6 +14,21 @@ try {
   const columns = page.locator("[data-board-column-id]");
   const ids = () => columns.evaluateAll((els) => els.map((el) => el.getAttribute("data-board-column-id")));
 
+  // On a fresh fixture server, use BD_BIN="$PWD/scripts/bd-fail-once.sh" and give
+  // both processes the same unused SCOTTY_STATUS_LOG path in a temp dir.
+  const log = process.env.SCOTTY_STATUS_LOG;
+  if (log) {
+    page.setDefaultTimeout(8000);
+    const review = page.locator("[data-keyboard-bead-id]").filter({ hasText: "Review fixture" });
+    await page.goto(customUrl + "?view=board");
+    await page.locator('[data-board-column-id="status:ready_for_review"]').getByText("Review fixture", { exact: true }).waitFor();
+    assert.equal(await review.count(), 1);
+    assert.equal(readFileSync(log, "utf8"), "fail\npass\n", "one retry on first load");
+    await page.goto(customUrl + "?view=list&columns=custom");
+    await review.waitFor();
+    await page.getByText("Open fixture", { exact: true }).waitFor();
+    assert.equal(await review.count(), 1);
+  }
   await page.goto(customUrl + "?view=board&columns=custom");
   await columns.first().waitFor();
   await page.getByRole("checkbox", { name: "Custom statuses only" }).waitFor();

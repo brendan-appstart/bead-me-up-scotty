@@ -38,7 +38,7 @@ const writes = [];
 
 const browser = await chromium.launch({
   headless: true,
-  executablePath: process.env.SCOTTY_BROWSER_EXECUTABLE || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  executablePath: process.env.SCOTTY_BROWSER_EXECUTABLE || undefined,
   args: ["--no-sandbox"],
 });
 try {
@@ -78,8 +78,11 @@ try {
   });
 
   await page.goto(`${base}/p/demo?view=board`);
-  await page.getByText("Ready for review", { exact: true }).first().waitFor();
-  assert.equal(await page.getByText("review", { exact: true }).count() > 0, true, "custom-status bead is rendered");
+  const reviewColumn = page.locator('[data-board-column-id="status:ready_for_review"]');
+  await reviewColumn.getByText("Ready for review", { exact: true }).waitFor();
+  const reviewCard = reviewColumn.locator('[data-keyboard-bead-id="review"]');
+  await reviewCard.waitFor();
+  assert.equal(await page.locator('[data-keyboard-bead-id="review"]').count(), 1);
 
   await page.getByRole("button", { name: "Status", exact: true }).click();
   const statusMenu = page.locator('[role="menu"]');
@@ -87,7 +90,6 @@ try {
   assert.equal(await statusMenu.getByText("Ready for review", { exact: true }).count(), 1, "Status filter contains custom status");
   await page.keyboard.press("Escape");
 
-  const reviewCard = page.locator('[data-keyboard-bead-id="review"]').first();
   await reviewCard.click();
   const drawer = page.getByRole("dialog");
   await drawer.getByText("Status", { exact: true }).waitFor();
@@ -104,9 +106,9 @@ try {
   await readySelect.selectOption("ready_for_review");
   await response;
   assert.deepEqual(writes.at(-1), { id: "ready", status: "ready_for_review" }, "custom status writes through the normal status endpoint");
-  await page.waitForTimeout(250);
   await page.getByTitle("Close", { exact: true }).click();
-  assert.equal(await page.getByText("Ready for review", { exact: true }).count() >= 1, true, "custom status column remains rendered after a status transition");
+  await reviewColumn.locator('[data-keyboard-bead-id="ready"]').waitFor();
+  assert.equal(await page.locator('[data-keyboard-bead-id="ready"]').count(), 1);
 
   // Exercise the real API routes (without the intercepted custom-status fixture)
   // to ensure unknown statuses are rejected as client errors and never persist.
@@ -139,7 +141,7 @@ try {
 
   assert.deepEqual(errors, []);
 
-  console.log("PASS: custom status is rendered, filterable, editable, writable, and available in the command palette without runtime errors");
+  console.log("PASS: custom column placement, filter, drawer, status transition, and invalid-write rejection");
 } finally {
   await browser.close();
 }

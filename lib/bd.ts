@@ -168,15 +168,13 @@ export function createBdStore(repoPath: string): BeadsStore {
       if (cachedStatuses && now - statusesCachedAt < 30_000) return cachedStatuses;
       if (inflightStatuses) return inflightStatuses;
       inflightStatuses = serializeWrite(repoPath, async () => {
-        let parsed: z.infer<typeof statusesResponseSchema>;
-        try {
-          const raw = await runBdJson(["statuses"], ro);
-          parsed = statusesResponseSchema.parse(raw);
-        } catch {
+        // The next poll can be 30s away. Share one retry and cache only valid
+        // responses, including projects with no custom statuses.
+        const read = async () => statusesResponseSchema.parse(await runBdJson(["statuses"], ro));
+        const parsed = await read().catch(read).catch(() => null);
+        if (!parsed) {
           console.warn("Could not read Beads status metadata; falling back to built-in statuses");
-          cachedStatuses = BUILT_IN_STATUS_INFO.map((status) => ({ ...status, custom: false }));
-          statusesCachedAt = Date.now();
-          return cachedStatuses;
+          return BUILT_IN_STATUS_INFO.map((status) => ({ ...status, custom: false }));
         }
         const builtIns = parsed.built_in_statuses.map((status) => ({ ...status, custom: false }));
         const custom = parsed.custom_statuses.map((status) => ({ ...status, custom: true }));

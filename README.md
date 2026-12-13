@@ -74,6 +74,8 @@ npm, Docker) are below.
   with dense cards showing id, type, priority, assignee, dep/comment counts, and an
   origin badge. Custom statuses retain their Beads category and appear in the
   Status filter, detail editor, command palette, Board, List, and Insights views.
+  Insights counts cards in custom columns, but throughput, cycle time, and aging
+  use only built-in statuses.
   Filter by status / type / priority / origin, full-text search, and a
   show/hide-archived toggle. Keyboard: `n` new, `/` search, `Esc` close.
 - **Backlog ↔ Ready drag-and-drop** — drag cards between columns to change status
