@@ -1,9 +1,9 @@
 import "server-only";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import fs from "node:fs";
 import { z } from "zod";
-import { buildShowcase, type ShowcaseTemplate } from "@/lib/showcase/generate";
+import { buildShowcase, showcaseSite, type ShowcaseTemplate } from "@/lib/showcase/generate";
+import { builtSiteTarget } from "@/lib/showcase/site-path";
 import { ok, fail } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -37,8 +37,15 @@ export async function POST(req: Request, { params }: Ctx) {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
 
     if (body.action === "open" || body.action === "deploy") {
-      const { action, path: p } = pathSchema.parse(body);
-      if (!fs.existsSync(p)) return ok({ error: "Build not found — generate the site first.", code: "not_found" }, 400);
+      const { action, path: requested } = pathSchema.parse(body);
+      // Only a site this server builds for this project is opened or deployed,
+      // never a path the request picks: the opener and the Vercel CLI act on it.
+      const p = builtSiteTarget(
+        action,
+        requested,
+        (["project", "all"] as const).map((scope) => showcaseSite(projectId, scope)),
+      );
+      if (!p) return ok({ error: "Build not found — generate the site first.", code: "not_found" }, 400);
       if (action === "open") {
         await openLocal(p);
         return ok({ opened: true });
