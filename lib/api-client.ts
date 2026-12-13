@@ -246,7 +246,8 @@ export const api = {
       }),
   },
 
-  // Manual per-column board ordering (stored in app config, not in beads).
+  // Manual per-column board ordering. Stored in app config, or in each bead's
+  // scotty.rank metadata when Settings -> Manual order keeps it in beads.
   order: {
     get: (projectId: string) =>
       request<{ orders: Record<string, string[]> }>(`${base(projectId)}/order`),

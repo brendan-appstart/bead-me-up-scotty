@@ -3,7 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
 import { toastError } from "@/components/error-toast";
 
-/** Manual board ordering, scoped per project (stored in app config). */
+/**
+ * Manual board ordering, scoped per project. The server keeps it in app config,
+ * or in each bead's scotty.rank metadata when Settings -> Manual order keeps it
+ * in beads; this hook reads and writes it the same way in both cases.
+ */
 export const orderKey = (projectId: string) => ["order", projectId] as const;
 
 type Orders = { orders: Record<string, string[]> };
