@@ -1,4 +1,4 @@
-import type { Bead } from "./schema";
+import type { Bead, StatusInfo } from "./schema";
 import { BLOCKING_DEP_TYPES } from "./schema";
 
 /**
@@ -13,6 +13,18 @@ import { BLOCKING_DEP_TYPES } from "./schema";
  */
 export function needsHuman(b: Bead): boolean {
   return (b.labels ?? []).includes("human") && b.status !== "closed" && b.status !== "deferred";
+}
+
+/**
+ * A bead that exists only to get a person's answer opts in with this label.
+ * Respond and Dismiss then do what `bd human respond` / `bd human dismiss` do:
+ * close it, so it no longer blocks the beads that wait on it (#88). Without the label
+ * both leave the bead open, for an agent that asked on its own work bead.
+ */
+export const HUMAN_QUESTION_LABEL = "human-question";
+
+export function isHumanQuestion(b: Bead): boolean {
+  return (b.labels ?? []).includes(HUMAN_QUESTION_LABEL);
 }
 
 /**
@@ -39,6 +51,28 @@ export function readyHumanGate(b: Bead, index: Map<string, Bead>): boolean {
 export function gateBlocks(gateId: string, beads: Bead[]): Bead[] {
   return beads.filter((b) =>
     (b.dependencies ?? []).some((d) => d.depends_on_id === gateId && BLOCKING_DEP_TYPES.includes(d.type as never)),
+  );
+}
+
+/** Statuses of beads that no answer moves on: done, or set aside on purpose. */
+const NOT_WAITING_STATUSES = new Set(["closed", "deferred", "pinned"]);
+
+/**
+ * Active beads that wait on this bead's answer (a blocking dependency on it).
+ * A hint on the Needs You card only: it never changes what Respond does.
+ * `parent-child` is left out, as in blockingDeps(): a child does not wait on
+ * its parent's answer. Closed, deferred and pinned beads are left out too.
+ */
+export function waitingOnAnswer(id: string, beads: Bead[]): Bead[] {
+  return beads.filter(
+    (b) =>
+      !NOT_WAITING_STATUSES.has(b.status) &&
+      (b.dependencies ?? []).some(
+        (d) =>
+          d.depends_on_id === id &&
+          d.type !== "parent-child" &&
+          BLOCKING_DEP_TYPES.includes(d.type as never),
+      ),
   );
 }
 
@@ -82,11 +116,15 @@ export function closeReasonOf(b: Bead): string {
 
 export type StatusCategory = "done" | "wip" | "blocked" | "frozen" | "active";
 
-export function category(status: string): StatusCategory {
+export function category(status: string, statuses?: readonly StatusInfo[]): StatusCategory {
+  // Keep Scotty's special built-in visual semantics stable; `bd statuses`
+  // reports `blocked` as WIP, but Scotty deliberately renders it as blocked.
   if (status === "closed") return "done";
   if (status === "in_progress" || status === "hooked") return "wip";
   if (status === "blocked") return "blocked";
   if (status === "deferred" || status === "pinned") return "frozen";
+  const dynamic = statuses?.find((s) => s.name === status)?.category;
+  if (dynamic) return dynamic;
   return "active";
 }
 
@@ -97,8 +135,8 @@ const CAT_COLORS: Record<StatusCategory, string> = {
   frozen: "#64748b",
   active: "#3b82f6",
 };
-export function catColor(status: string): string {
-  return CAT_COLORS[category(status)];
+export function catColor(status: string, statuses?: readonly StatusInfo[]): string {
+  return CAT_COLORS[category(status, statuses)];
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -111,7 +149,10 @@ const STATUS_LABELS: Record<string, string> = {
   hooked: "Hooked",
 };
 export function statusLabel(status: string): string {
-  return STATUS_LABELS[status] ?? status;
+  const known = STATUS_LABELS[status];
+  if (known) return known;
+  const label = status.replace(/[_-]+/g, " ");
+  return label ? label.charAt(0).toUpperCase() + label.slice(1) : label;
 }
 
 const PRIO_COLORS = ["#ef4444", "#f97316", "#eab308", "#0ea5e9", "#64748b"];
