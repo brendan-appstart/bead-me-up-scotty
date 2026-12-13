@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import {
   beadSchema,
   unwrapEnvelope,
+  DEP_TYPES,
   type Bead,
   type CreateInput,
   type UpdateInput,
@@ -16,6 +17,18 @@ import { isHumanQuestion } from "./beads-view";
 
 const pExecFile = promisify(execFile);
 const BD_BIN = process.env.BD_BIN || "bd";
+
+// The export of a large board is tens of MB (#127), so this sits far above any
+// real board. It only bounds a bd process that never stops writing, and it is
+// below the longest string V8 can hold.
+const MAX_BD_OUTPUT_MIB = 256;
+
+// bd export glues a "<type>:" prefix into depends_on_id when a dependency was
+// added as `bd dep add <id> <type>:<other>`, for every dependency type and for
+// the direction words people type instead (checked on bd 1.3.4).
+const DEP_ID_PREFIX = new RegExp(
+  `^(?:${[...DEP_TYPES, "blocked-by", "related-to", "replies-to"].join("|")}):`,
+);
 
 export class BdError extends Error {
   code?: string;
@@ -37,9 +50,7 @@ async function runBdRaw(
   try {
     const { stdout } = await pExecFile(BD_BIN, args, {
       cwd: opts.repoPath,
-      // No cap: the export of a large board runs past any fixed limit, and
-      // its result is held whole (list + JSON response) regardless.
-      maxBuffer: Infinity,
+      maxBuffer: MAX_BD_OUTPUT_MIB * 1024 * 1024,
       env: {
         ...process.env,
         BD_JSON_ENVELOPE: "1",
@@ -48,7 +59,13 @@ async function runBdRaw(
     });
     return stdout;
   } catch (err: unknown) {
-    const e = err as { stderr?: string; message?: string };
+    const e = err as { stderr?: string; message?: string; code?: string };
+    if (e.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+      throw new BdError(
+        `bd wrote more than ${MAX_BD_OUTPUT_MIB} MiB of output, which is more than Scotty reads from one command.`,
+        "output_too_large",
+      );
+    }
     // bd emits a JSON error object to stderr with a `code` when --json is active.
     const stderr = (e.stderr || "").trim();
     try {
@@ -97,10 +114,7 @@ function parseExport(jsonl: string): Bead[] {
       // target never matches the bead index, so a queued gate never releases
       // when its predecessor closes.
       for (const d of parsed.data.dependencies ?? []) {
-        d.depends_on_id = d.depends_on_id.replace(
-          /^(?:blocked-by|blocks|relates-to|related-to|duplicates|supersedes|replies-to|parent-child|waits-for|conditional-blocks):/,
-          "",
-        );
+        d.depends_on_id = d.depends_on_id.replace(DEP_ID_PREFIX, "");
       }
       beads.push(parsed.data);
     }
