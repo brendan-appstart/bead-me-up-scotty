@@ -191,7 +191,17 @@ export async function setColumnOrder(
     // Only the beads that are in this column now: one that moved to another
     // column since the Board drew it must not take a rank from this one.
     const inColumn = ids.filter((id) => columns.get(id) === columnId);
-    const ranks = planRanks(inColumn, (id) => rankOf(index.get(id)), fallbackOf(beads));
+    // The column's other beads: hidden by a filter (or the Done column's window),
+    // epics, which the Board leaves out, or new since the Board drew the column.
+    // They keep their ranks and get no write, and no new rank may equal one of
+    // theirs: a drop between two shown cards would otherwise take the middle of
+    // their gap, where a hidden card can sit.
+    const shown = new Set(inColumn);
+    const taken = beads
+      .filter((b) => columns.get(b.id) === columnId && !shown.has(b.id))
+      .map(rankOf)
+      .filter((r): r is number => r !== null);
+    const ranks = planRanks(inColumn, (id) => rankOf(index.get(id)), fallbackOf(beads), taken);
     if (!ranks.size) return boardOrders(projectId, beads, statuses);
     await writeRanks(store, ranks, actor);
     return boardOrders(projectId, await store.list(), statuses);

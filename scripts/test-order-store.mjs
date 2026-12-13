@@ -30,7 +30,7 @@ const shown = (ids, ranks, fallback) => [...ids].sort((x, y) => {
   if (rx === null && ry !== null) return 1;
   return fallback(x) - fallback(y);
 });
-const plan = (ids, ranks, fallback) => planRanks(ids, (id) => ranks.get(id) ?? null, fallback);
+const plan = (ids, ranks, fallback, taken) => planRanks(ids, (id) => ranks.get(id) ?? null, fallback, taken);
 const apply = (ranks, writes) => new Map([...ranks, ...writes]);
 
 // ---- 1. The rank planner ----------------------------------------------------
@@ -129,7 +129,43 @@ const apply = (ranks, writes) => new Map([...ranks, ...writes]);
     }
   }
   assert.ok(spliced > 800 && spliced < 1200, `both kinds of move are tried (${spliced} of 2000 single moves)`);
-  console.log("PASS: rank planner (sparse ranks, one write per drag, renumber only when a gap runs out)");
+
+  // A filter hides some cards of the column; their ranks are `taken`. Planning
+  // only the shown cards would put f2 at 1024, in the middle of the gap between
+  // f0 and f1, which is the rank of the hidden card. Taken ranks are skipped.
+  {
+    const ranks = new Map([["f0", 0], ["f1", 2 * RANK_STEP], ["f2", 3 * RANK_STEP], ["f3", 4 * RANK_STEP]]);
+    const target = ["f0", "f2", "f1", "f3"];
+    assert.deepEqual([...plan(target, ranks, fb([]))], [["f2", RANK_STEP]], "without taken ranks, f2 lands on 1024");
+    const w = plan(target, ranks, fb([]), [RANK_STEP]);
+    assert.deepEqual([...w.keys()], ["f2"], "still one write");
+    assert.ok(w.get("f2") > 0 && w.get("f2") < 2 * RANK_STEP && w.get("f2") !== RANK_STEP, `f2 takes a free rank: ${w.get("f2")}`);
+    // A renumber moves past the taken ranks too.
+    const tight = new Map([["a", 0.25], ["b", 0.75]]);
+    const r = plan(["a", "c", "b"], tight, fb(["c"]), [0, RANK_STEP, 2 * RANK_STEP + 1]);
+    assert.deepEqual(["a", "c", "b"].map((id) => r.get(id)), [2, RANK_STEP + 2, 2 * RANK_STEP + 2], "the renumber skips the taken ranks");
+  }
+  // Random columns with hidden cards: the planned writes give the requested order of
+  // the shown cards, and no new rank equals a hidden card's.
+  for (let trial = 0; trial < 2000; trial++) {
+    const n = 2 + rnd(12);
+    const ids = Array.from({ length: n }, (_, i) => `b${i}`);
+    const fallback = fb([...ids].sort(() => rnd(3) - 1));
+    const ranks = new Map();
+    for (const id of ids) if (rnd(4)) ranks.set(id, rnd(4) ? rnd(12) * 256 : rnd(3) * RANK_STEP);
+    const hidden = ids.filter(() => rnd(3) === 0);
+    const shownIds = ids.filter((id) => !hidden.includes(id));
+    if (!shownIds.length) continue;
+    const taken = hidden.map((id) => ranks.get(id)).filter((r) => r !== undefined);
+    const target = shown(shownIds, ranks, fallback);
+    if (rnd(2)) { const [x] = target.splice(rnd(target.length), 1); target.splice(rnd(target.length + 1), 0, x); }
+    else target.sort(() => rnd(3) - 1);
+    const w = plan(target, ranks, fallback, taken);
+    assert.ok([...w.keys()].every((id) => shownIds.includes(id)), `trial ${trial}: only shown cards are written`);
+    assert.ok([...w.values()].every((r) => !taken.includes(r)), `trial ${trial}: no new rank is taken (${[...w.values()]} vs ${taken})`);
+    assert.deepEqual(shown(shownIds, apply(ranks, w), fallback), target, `trial ${trial}: the shown cards take the order`);
+  }
+  console.log("PASS: rank planner (sparse ranks, one write per drag, renumber only when a gap runs out, no rank of a hidden card reused)");
 }
 
 // ---- 2. Order API and Board, demo server ------------------------------------
@@ -293,6 +329,59 @@ function api(root) {
   await orderOf(pid);
   assert.deepEqual(await written(pid, before), [], "the copy runs once per column");
 
+  // A filtered Board sends only the cards it shows. The cards it hides keep
+  // their ranks and are not written, and no new rank equals one of theirs.
+  // Planning only the shown cards without them would put f2 below at 1024,
+  // between f0 (0) and f1 (2048), which is the rank of the hidden card.
+  {
+    const made = [];
+    for (const title of ["f0", "hidden", "f1", "f2", "f3"]) {
+      made.push((await ok("POST", `/api/p/${pid}/beads`, { title, issue_type: "task", priority: 2, backlog: true })).id);
+    }
+    const [f0, hidden, f1, f2, f3] = made;
+    const parked = async () => (await beadsOf(pid)).filter((b) => b.status === "deferred");
+    const others = (await parked()).map((b) => b.id).filter((id) => !made.includes(id));
+    const hiddenIds = [hidden, ...others];
+    // Exact ranks to start from: the copy gives each card its saved position × RANK_STEP.
+    await setStore("local");
+    await putOrder(pid, "backlog", [...made, ...others]);
+    await setStore("beads");
+    const rankMap = async () => new Map((await parked()).map((b) => [b.id, b.metadata?.[RANK] ?? null]));
+    await orderOf(pid);
+    const copied = await rankMap();
+    assert.deepEqual(made.map((id) => copied.get(id)), made.map((_, i) => i * RANK_STEP), "the copy ranks the saved order");
+    const check = async (shownIds, w, what) => {
+      const r = await rankMap();
+      const ranked = [...r.values()].filter((v) => v !== null);
+      assert.equal(new Set(ranked).size, ranked.length, `${what}: every rank in the column is distinct (${ranked})`);
+      assert.deepEqual(hiddenIds.map((id) => r.get(id)), hiddenIds.map((id) => copied.get(id)), `${what}: the hidden cards keep their ranks`);
+      assert.ok(w.every((id) => shownIds.includes(id)), `${what}: only shown cards are written (${w})`);
+      const order = await shownOf(pid, "backlog", [...made, ...others]);
+      assert.deepEqual(order.filter((id) => shownIds.includes(id)), shownIds, `${what}: the shown cards take the requested order`);
+      return r;
+    };
+    let shownIds = [f0, f2, f1, f3];
+    before = await stamp(pid);
+    await tick();
+    await putOrder(pid, "backlog", shownIds);
+    let w = await written(pid, before);
+    assert.deepEqual(w, [f2], "a drop between two shown cards writes only the moved card");
+    const r = await check(shownIds, w, "a drop between two shown cards");
+    assert.notEqual(r.get(f2), r.get(hidden), "the moved card does not take the hidden card's rank");
+    // Drops into one gap until it runs out and the column is renumbered, with a hidden card in it.
+    let renumbered = false;
+    for (let n = 0; n < 14; n++) {
+      shownIds = [shownIds[0], shownIds.at(-1), ...shownIds.slice(1, -1)];
+      before = await stamp(pid);
+      await tick();
+      await putOrder(pid, "backlog", shownIds);
+      w = await written(pid, before);
+      if (w.length > 1) renumbered = true;
+      await check(shownIds, w, `drop ${n}`);
+    }
+    assert.ok(renumbered, "the gap ran out and the column was renumbered");
+  }
+
   // The Board: a drag writes one bead and survives a reload; a failed write puts
   // the card back, says so, and reloads the order from the server.
   const browser = await chromium.launch();
@@ -366,7 +455,7 @@ function api(root) {
   } finally {
     await browser.close();
   }
-  console.log("PASS: order API and Board on the beads store (one write per drag, guards, a lazy copy once, rollback on a failed write)");
+  console.log("PASS: order API and Board on the beads store (one write per drag, guards, a lazy copy once, a filtered drag keeps hidden cards and distinct ranks, rollback on a failed write)");
 }
 
 // ---- 3. A real bd repo across a server restart ------------------------------

@@ -21,11 +21,16 @@ export const RANK_STEP = 1024;
  * fallback order therefore stays unranked. Before it, the beads that are
  * already in rank order keep their ranks (the longest increasing run), and
  * only the others are written. Returns the new rank of each bead that changes.
+ *
+ * `taken` are the ranks of the column's other beads, which `ids` leaves out
+ * (a filter hides them). They keep their ranks, and no new rank equals one of
+ * them: a gap is split at them, and a renumber moves past them.
  */
 export function planRanks(
   ids: string[],
   rank: (id: string) => number | null,
   fallback: (id: string) => number,
+  taken: readonly number[] = [],
 ): Map<string, number> {
   let end = ids.length;
   while (end > 0 && rank(ids[end - 1]) === null &&
@@ -41,8 +46,8 @@ export function planRanks(
     while (j < head.length && !keep.has(j)) j++;
     const lo = i > 0 ? rank(head[i - 1]) : null;
     const hi = j < head.length ? rank(head[j]) : null;
-    const slots = between(lo, hi, j - i);
-    if (!slots) return renumber(head, rank);
+    const slots = betweenFree(lo, hi, j - i, taken);
+    if (!slots) return renumber(head, rank, taken);
     for (let k = i; k < j; k++) next.set(head[k], slots[k - i]);
     i = j;
   }
@@ -70,6 +75,38 @@ function longestIncreasing(ranks: (number | null)[]): Set<number> {
   return keep;
 }
 
+/**
+ * `count` increasing ranks between lo and hi (null: open end) that are not
+ * `taken`, or null if they don't fit. The taken ranks in the gap split it; the
+ * ranks go into the widest part (the last one when two are open-ended, so cards
+ * that had no rank stay after the hidden cards that have one).
+ */
+function betweenFree(lo: number | null, hi: number | null, count: number, taken: readonly number[]): number[] | null {
+  const cuts = [...new Set(taken)]
+    .filter((t) => (lo === null || t > lo) && (hi === null || t < hi))
+    .sort((a, b) => a - b);
+  if (!cuts.length) return between(lo, hi, count);
+  const parts: [number | null, number | null][] = [];
+  let from = lo;
+  for (const t of cuts) {
+    parts.push([from, t]);
+    from = t;
+  }
+  parts.push([from, hi]);
+  const room = ([a, b]: [number | null, number | null]) =>
+    a === null || b === null ? Number.POSITIVE_INFINITY : Math.ceil(b) - Math.floor(a) - 1;
+  let best: number[] | null = null;
+  let bestRoom = -1;
+  for (const part of parts) {
+    const slots = between(part[0], part[1], count);
+    if (slots && room(part) >= bestRoom) {
+      best = slots;
+      bestRoom = room(part);
+    }
+  }
+  return best;
+}
+
 /** `count` increasing integers strictly between lo and hi (null: open end), or null if they don't fit. */
 function between(lo: number | null, hi: number | null, count: number): number[] | null {
   const slots = spread(lo, hi, count);
@@ -93,11 +130,23 @@ function spread(lo: number | null, hi: number | null, count: number): number[] |
   return Array.from({ length: count }, (_, k) => first + Math.floor(((k + 1) * (room + 1)) / (count + 1)) - 1);
 }
 
-/** Every bead in `ids` at position × RANK_STEP; returns only the ranks that change. */
-function renumber(ids: string[], rank: (id: string) => number | null): Map<string, number> {
+/**
+ * Every bead in `ids` at position × RANK_STEP, moved up by the smallest offset
+ * that keeps every new rank off the `taken` ones; returns only the ranks that
+ * change.
+ */
+function renumber(ids: string[], rank: (id: string) => number | null, taken: readonly number[]): Map<string, number> {
+  const used = new Set(taken);
+  const fits = (offset: number) => ids.every((_, i) => !used.has(i * RANK_STEP + offset));
+  // Below RANK_STEP each taken rank blocks at most one offset, so with fewer taken
+  // ranks than that the offset stays below RANK_STEP; the loop ends in any case,
+  // because only finitely many offsets meet a taken rank.
+  let offset = 0;
+  while (!fits(offset)) offset++;
   const next = new Map<string, number>();
   ids.forEach((id, i) => {
-    if (rank(id) !== i * RANK_STEP) next.set(id, i * RANK_STEP);
+    const r = i * RANK_STEP + offset;
+    if (rank(id) !== r) next.set(id, r);
   });
   return next;
 }

@@ -245,7 +245,9 @@ by itself, so projects you do not open are left as they are. `config.json` is
 left as it is, so turning the setting off returns to that order. Read-only mode
 and the request guard block these writes like any other project change (a read
 in read-only mode, or one sent from another website, shows the saved order and
-copies nothing), and a failed write puts the card back where it was.
+copies nothing), and a failed write puts the card back where it was. On a
+filtered Board or List, a drag ranks only the cards it shows: the cards the
+filter hides keep their ranks, and no new rank equals one of theirs.
 `scripts/test-order-store.mjs` documents how to test it.
 
 ### Opening Scotty by a hostname
