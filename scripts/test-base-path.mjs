@@ -58,6 +58,19 @@ assert.equal(bare.status, 404, 'GET /api/projects without the prefix must be 404
 const prefixed = await fetch(`${origin}${prefix}/api/projects`);
 assert.equal(prefixed.status, 200, 'GET <prefix>/api/projects must work');
 
+// The web app manifest is served under the prefix, and the URLs inside it carry
+// the prefix too: Next does not rewrite them.
+{
+  const res = await fetch(`${origin}${prefix}/manifest.webmanifest`);
+  assert.equal(res.status, 200, 'GET <prefix>/manifest.webmanifest must work');
+  const manifest = await res.json();
+  assert.equal(manifest.start_url, prefix, 'the installed app starts at the prefix');
+  for (const icon of manifest.icons) {
+    assert.ok(icon.src.startsWith(`${prefix}/`), `${icon.src} must sit under the prefix`);
+    assert.equal((await fetch(new URL(icon.src, origin))).status, 200, `${icon.src} must be served`);
+  }
+}
+
 // (c) The request guard (proxy.ts) covers everything under the prefix, the bare
 // prefix (the launcher) included. A forged Host and a cross-site write are
 // refused; the write carries an invalid body, so nothing could be written.
@@ -191,9 +204,19 @@ if (process.platform !== 'win32') {
     assert.ok(registered.projects.some(p => p.path === project), 'scotty registers the project it was started in');
     assert.equal((await fetch(url)).status, 200, 'the opened board answers');
     assert.ok(child.output.includes(`→ ${url}`), 'scotty prints the URL it opened');
+
+    // A second launch finds the running Scotty under the base path and opens it
+    // instead of starting another.
+    const second = launch(prefix, port);
+    const secondTimer = setTimeout(() => second.kill('SIGTERM'), 20000);
+    const secondCode = await second.exited;
+    clearTimeout(secondTimer);
+    assert.equal(secondCode, 0, `a second scotty must reuse the first:\n${second.output}`);
+    assert.match(second.output, /already running/);
+    assert.ok(second.output.includes(`→ ${url}`), 'the second launch opens the same board');
   } finally {
     if (child && child.exitCode === null && child.signalCode === null) { child.kill('SIGTERM'); await child.exited; }
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  console.log('PASS: the scotty command serves, registers and opens under the base path, and refuses a base path the build was not made with');
+  console.log('PASS: the scotty command serves, registers and opens under the base path, reuses a running Scotty there, and refuses a base path the build was not made with');
 }
