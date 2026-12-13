@@ -1,4 +1,5 @@
 "use client";
+import { BUILT_IN_STATUS_INFO } from "@/lib/schema";
 import * as React from "react";
 import { GateApproval } from "@/components/gate-approval";
 import { AssigneeField } from "@/components/assignee-field";
@@ -19,7 +20,10 @@ import { useResizableWidth } from "@/hooks/use-resizable-width";
 import { DescriptionContent } from "@/components/description-content";
 import { MarkdownToolbar, applyTransform } from "@/components/markdown-toolbar";
 import { bold, italic, link } from "@/lib/markdown-edit";
+import { isSubmitKey } from "@/lib/keyboard-shortcuts";
 import { AiAssistPanel } from "@/components/ai-assist-panel";
+import { ReviewLinkChips } from "@/components/review-link-chips";
+import { reviewLinks } from "@/lib/review-links";
 import {
   useUpdateBead,
   useSetStatus,
@@ -30,6 +34,7 @@ import {
   useCreateGate,
 } from "@/hooks/use-beads";
 import { beadOrigin, originOf, originTitle } from "@/lib/attribution";
+import { withBasePath } from "@/lib/base-path";
 import {
   catColor,
   statusLabel,
@@ -49,7 +54,6 @@ import {
   closeReasonOf,
 } from "@/lib/beads-view";
 import {
-  BEAD_STATUSES,
   BLOCKING_DEP_TYPES,
   type Bead,
   type BlockingDepType,
@@ -163,6 +167,7 @@ export function BeadDetailDrawer({
       }}
     >
       <SheetContent
+        data-bead-drawer
         showCloseButton={false}
         style={{ width, maxWidth: "96vw" }}
         className="flex gap-0 overflow-hidden border-l border-border bg-[var(--drawer)] p-0"
@@ -225,7 +230,7 @@ function DrawerBody({
   const createGate = useCreateGate();
 
   const copyLink = () => {
-    const url = `${window.location.origin}/p/${encodeURIComponent(projectId)}?bead=${encodeURIComponent(bead.id)}`;
+    const url = `${window.location.origin}${withBasePath(`/p/${encodeURIComponent(projectId)}`)}?bead=${encodeURIComponent(bead.id)}`;
     if (!navigator.clipboard) {
       toast.error("Clipboard unavailable in this context");
       return;
@@ -322,6 +327,13 @@ function DrawerBody({
       { onSuccess: () => setEditing(false) },
     );
   };
+  const canComment = !readOnly && !!draft.trim() && !addComment.isPending;
+  const postComment = () => {
+    const submitted = draft;
+    addComment.mutate({ id: bead.id, text: submitted.trim() }, {
+      onSuccess: () => setDraft((current) => current === submitted ? "" : current),
+    });
+  };
 
   const o = beadOrigin(bead, humanAllowlist);
   const ep = parentOf(bead, index);
@@ -382,6 +394,7 @@ function DrawerBody({
   const acceptance = bead.acceptance_criteria?.trim() ?? "";
   const closeReason = closeReasonOf(bead);
   const comments = bead.comments ?? [];
+  const links = reviewLinks(bead);
   const activity = [
     { label: `Created by ${bead.created_by || "unknown"}`, time: fmtDate(bead.created_at) },
     bead.updated_at ? { label: "Last updated", time: fmtDate(bead.updated_at) } : null,
@@ -410,9 +423,9 @@ function DrawerBody({
             <Icon name="chevron" size={15} className="rotate-90" />
           </IconBtn>
         )}
-        <span className="h-[9px] w-[9px] rounded-full" style={{ background: catColor(bead.status) }} />
+        <span className="h-[9px] w-[9px] rounded-full" style={{ background: catColor(bead.status, meta?.statuses) }} />
         <CopyableId id={bead.id} className="font-mono text-[13px] text-[var(--text-2)]" />
-        <StatusChip status={bead.status} />
+        <StatusChip status={bead.status} statuses={meta?.statuses} />
         <span className="flex-1" />
         <IconBtn title="Copy link" onClick={copyLink}>
           <Icon name="link" size={15} />
@@ -475,6 +488,11 @@ function DrawerBody({
               autoFocus
               value={titleDraft}
               onChange={(e) => setTitleDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (!isSubmitKey(e)) return;
+                e.preventDefault();
+                saveEdit();
+              }}
               placeholder="Title"
               className="mb-[14px] w-full rounded-[9px] border border-border bg-[var(--surface-2)] px-[11px] py-[9px] text-[18px] font-[650] leading-[1.25] tracking-[-.02em] text-[var(--text)] outline-none focus:border-[var(--brand)]"
             />
@@ -501,9 +519,9 @@ function DrawerBody({
                 }
               }}
             >
-              {BEAD_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {statusLabel(s)}
+              {(meta?.statuses ?? BUILT_IN_STATUS_INFO).map((s) => (
+                <option key={s.name} value={s.name}>
+                  {statusLabel(s.name)}
                 </option>
               ))}
             </select>
@@ -575,7 +593,7 @@ function DrawerBody({
               onChange={(e) => setCloseDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Escape") cancelClosing();
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) confirmClose();
+                if (isSubmitKey(e)) confirmClose();
               }}
               rows={3}
               placeholder="Why is this done? A commit, a PR link, or a one-liner. Markdown and bead IDs render."
@@ -652,7 +670,7 @@ function DrawerBody({
                   onPaste={drop.onPaste}
                   onKeyDown={(e) => {
                     // Cmd/Ctrl+Enter saves the edit, mirroring the create modal.
-                    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                    if (isSubmitKey(e)) {
                       e.preventDefault();
                       saveEdit();
                       return;
@@ -736,6 +754,13 @@ function DrawerBody({
           {!editing && !readOnly && <AiAssistPanel bead={bead} />}
         </Section>
 
+        {links.length > 0 && (
+          <Section>
+            <Header icon="link" label="Links & attachments" count={links.length} />
+            <ReviewLinkChips links={links} />
+          </Section>
+        )}
+
         {/* Dependencies */}
         <Section>
           <Header icon="link" label="Dependencies" count={dependencyRows.length} />
@@ -772,7 +797,7 @@ function DrawerBody({
                     </span>
                     <span
                       className="h-[7px] w-[7px] flex-shrink-0 rounded-full"
-                      style={{ background: catColor(row.target?.status ?? "open") }}
+                      style={{ background: catColor(row.target?.status ?? "open", meta?.statuses) }}
                       title={statusLabel(row.target?.status ?? "open")}
                     />
                   </button>
@@ -895,7 +920,7 @@ function DrawerBody({
               >
                 <span
                   className="h-[7px] w-[7px] flex-shrink-0 rounded-full"
-                  style={{ background: catColor(k.status) }}
+                  style={{ background: catColor(k.status, meta?.statuses) }}
                   title={statusLabel(k.status)}
                 />
                 <span className="flex-shrink-0 font-mono text-[11px] text-[var(--text-3)]">
@@ -1041,6 +1066,11 @@ function DrawerBody({
               <textarea
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (!isSubmitKey(e)) return;
+                  e.preventDefault();
+                  if (canComment) postComment();
+                }}
                 placeholder={`Comment as ${actor}…`}
                 disabled={readOnly}
                 rows={2}
@@ -1048,13 +1078,8 @@ function DrawerBody({
               />
               <div className="flex justify-end">
                 <button
-                  disabled={readOnly || !draft.trim() || addComment.isPending}
-                  onClick={() => {
-                    const submitted = draft;
-                    addComment.mutate({ id: bead.id, text: submitted.trim() }, {
-                      onSuccess: () => setDraft((current) => current === submitted ? "" : current),
-                    });
-                  }}
+                  disabled={!canComment}
+                  onClick={postComment}
                   className="h-8 rounded-lg px-[14px] text-[12.5px] font-[550] text-white disabled:opacity-50"
                   style={{ background: "var(--brand)" }}
                 >
@@ -1205,8 +1230,8 @@ function Header({ icon, label, count }: { icon: string; label: string; count?: n
   );
 }
 
-function StatusChip({ status }: { status: string }) {
-  const c = catColor(status);
+function StatusChip({ status, statuses }: { status: string; statuses?: readonly import("@/lib/schema").StatusInfo[] }) {
+  const c = catColor(status, statuses);
   return (
     <span
       className="inline-flex items-center rounded-full px-2 py-px text-[10.5px] font-semibold tracking-[.01em]"

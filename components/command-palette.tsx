@@ -1,4 +1,5 @@
 "use client";
+import { BUILT_IN_STATUS_INFO } from "@/lib/schema";
 import * as React from "react";
 import { Command } from "cmdk";
 import { useRouter } from "next/navigation";
@@ -9,15 +10,16 @@ import { Icon } from "@/components/icons";
 import { useApp, type View } from "@/components/app-context";
 import { useProjects } from "@/hooks/use-projects";
 import { useSetStatus, useUpdateBead } from "@/hooks/use-beads";
-import { BEAD_STATUSES, type Bead } from "@/lib/schema";
+import { type Bead } from "@/lib/schema";
 import { statusLabel, catColor, typeLabel } from "@/lib/beads-view";
 import { findShortcut, type KeyboardShortcut } from "@/lib/keyboard-shortcuts";
 import { ShortcutKeys } from "@/components/keyboard-help-dialog";
+import { copyBeadId } from "@/components/copyable-id";
 import { navViews } from "@/lib/views";
 
-// Issue shortcuts act on the board selection; the ones listed here open the
-// same palette page or detail view as the matching bead-page entry. "Close" is
-// left without one because C opens the close-with-reason dialog instead.
+// Issue shortcuts act on the board selection; the ones listed here do the same
+// thing as the matching bead-page entry. "Close" is left without one because C
+// opens the close-with-reason dialog instead.
 const SHORTCUTS = {
   create: findShortcut("Global", "Create an issue"),
   toggleTheme: findShortcut("Global", "Toggle light / dark theme"),
@@ -25,6 +27,7 @@ const SHORTCUTS = {
   openDetails: findShortcut("Issues", "Open selected issue", "O"),
   setStatus: findShortcut("Issues", "Set selected issue status"),
   setPriority: findShortcut("Issues", "Set selected issue priority"),
+  copyId: findShortcut("Issues", "Copy selected issue ID"),
 };
 
 const PRIORITIES = ["Critical", "High", "Medium", "Low", "Backlog"];
@@ -247,6 +250,9 @@ function PaletteBody({
             >
               Open details
             </Item>
+            <Item icon="link" value="copy id" shortcut={SHORTCUTS.copyId} onSelect={() => run(() => copyBeadId(activeBead.id))}>
+              Copy ID
+            </Item>
             {!readOnly && <>
             <Item
               icon="user"
@@ -274,14 +280,14 @@ function PaletteBody({
 
         {!readOnly && page === "status" && activeBead && (
           <Command.Group heading="Set status">
-            {BEAD_STATUSES.map((s) => (
+            {(meta?.statuses ?? BUILT_IN_STATUS_INFO).map((s) => (
               <Item
-                key={s}
-                dotColor={catColor(s)}
-                value={`status ${statusLabel(s)}`}
-                onSelect={() => runMutation(() => setStatus.mutate({ id: activeBead.id, status: s }))}
+                key={s.name}
+                dotColor={catColor(s.name, meta?.statuses)}
+                value={`status ${statusLabel(s.name)}`}
+                onSelect={() => runMutation(() => setStatus.mutate({ id: activeBead.id, status: s.name }))}
               >
-                {statusLabel(s)}
+                {statusLabel(s.name)}
               </Item>
             ))}
           </Command.Group>
@@ -390,6 +396,7 @@ function BeadItem({
   onSelect: () => void;
   valuePrefix?: string;
 }) {
+  const { meta } = useApp();
   return (
     <Command.Item
       value={`${valuePrefix}${bead.id} ${bead.title}`}
@@ -398,7 +405,7 @@ function BeadItem({
     >
       <span
         className="h-[8px] w-[8px] flex-shrink-0 rounded-full"
-        style={{ background: catColor(bead.status) }}
+        style={{ background: catColor(bead.status, meta?.statuses) }}
         title={statusLabel(bead.status)}
       />
       <span className="flex-shrink-0 font-mono text-[11px] text-[var(--text-3)]">{bead.id}</span>

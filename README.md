@@ -69,9 +69,14 @@ npm, Docker) are below.
 
 ## Features
 
-- **Board** — a five-column view (Backlog · Ready · In Progress · Blocked · Done)
+- **Board** — a status-driven view that includes Backlog, Ready, In Progress,
+  Blocked, Done, and any custom statuses configured in the active Beads project,
   with dense cards showing id, type, priority, assignee, dep/comment counts, and an
-  origin badge. Filter by type / priority / origin, full-text search, and a
+  origin badge. Custom statuses retain their Beads category and appear in the
+  Status filter, detail editor, command palette, Board, List, and Insights views.
+  Insights counts cards in custom columns, but throughput, cycle time, and aging
+  use only built-in statuses.
+  Filter by status / type / priority / origin, full-text search, and a
   show/hide-archived toggle. Keyboard: `n` new, `/` search, `Esc` close.
 - **Backlog ↔ Ready drag-and-drop** — drag cards between columns to change status
   (Backlog = `deferred`, Done = `bd close`); updates are optimistic.
@@ -82,6 +87,13 @@ npm, Docker) are below.
 - **Dependencies & graph** — view/add/remove typed dependencies in the detail
   drawer, plus an interactive React Flow dependency graph (drag node→node to link).
 - **Comments** — author-stamped comment threads with a composer on every bead.
+- **Needs You** — answer or dismiss the beads that agents flag with `bd human`.
+  By default the bead stays open, so an agent can keep working on it. A bead that
+  also carries the `human-question` label exists only for the answer: **Respond &
+  close** and **Dismiss & close** close it as `bd human respond` and `bd human
+  dismiss` do, so it no longer blocks the beads that wait on it (each one becomes
+  ready once nothing else blocks it). A second click on an answered bead changes
+  nothing. Each card says how many active beads wait on its answer.
 - **Bead links** — open a bead directly with `/p/<project>?bead=<id>`. The address
   bar follows the open drawer; its **Copy link** button copies a shareable link,
   including in read-only mode. Drawer navigation keeps its own Back trail.
@@ -122,9 +134,11 @@ detail links, and read-only protections also work in the grouped layout.
   Next.js + shadcn/Tailwind. The original export and a screen/token map live in
   [`design/ui-export/`](design/ui-export/).
 
-### Backlog & attribution (design decisions)
+### Backlog, statuses & attribution
 - **Backlog** maps to beads' built-in `deferred` status; **Ready** = open &
-  unblocked. Dragging between columns runs `bd update --status` / `bd close`.
+  unblocked. The built-in Board columns remain stable, while custom Beads statuses
+  are loaded from `bd statuses --json` and rendered as additional status columns.
+  Dragging between columns runs `bd update --status` / `bd close`.
 - beads has no human-vs-agent flag, so the UI stamps its own writes with a
   configured **human actor** (`BEADS_ACTOR`); anyone in the human allowlist renders
   as 👤, everyone else as 🤖. **Archive** = `bd close` + an `archived` label
@@ -228,6 +242,60 @@ Scripts and tools that call the API at `localhost` or an IP address are
 unaffected; only browser requests carry the `Origin` header that the
 cross-site check looks at.
 
+### Serving Scotty under a sub-path
+
+To put Scotty at `https://example.com/board` instead of the root of a host, set
+`SCOTTY_BASE_PATH` to the sub-path. It becomes Next's `basePath`, and the pages,
+assets, API, live-update stream, notification links and copied permalinks all
+move under it. Unset (the default) changes nothing.
+
+Next reads the setting when it builds and again when it starts, and the client
+bundle has it inlined, so set it for both. The `scotty` command reads it too: it
+waits for the server, adds the current folder's project and opens the browser
+under the sub-path, and it refuses to start when the setting differs from the
+one the build was made with. A Homebrew install is built without the setting, so
+it serves at the root; for a sub-path, build Scotty yourself as below. For the
+Docker image, pass it when you build:
+`docker build --build-arg SCOTTY_BASE_PATH=/board -t bead-me-up-scotty .`.
+The image's server keeps the build's base path, so `docker run -e` cannot change it.
+
+```bash
+SCOTTY_BASE_PATH=/board npm run build
+SCOTTY_BASE_PATH=/board npm run start   # or, after `npm link`: SCOTTY_BASE_PATH=/board scotty
+# Scotty is now at http://localhost:3000/board ; /api/... is no longer served at the root
+```
+
+Your proxy must pass the prefix through unchanged (do not strip it) and must
+also forward the bare `/board`, because Next redirects `/board/` to `/board`. It
+should not buffer the server-sent-events stream. Remember `SCOTTY_ALLOWED_HOSTS`
+for the public hostname (see above).
+
+```caddy
+example.com {
+  reverse_proxy /board* 127.0.0.1:3000
+}
+```
+
+```nginx
+location /board {
+  proxy_pass http://127.0.0.1:3000;      # no URI part: /board stays in the path
+  proxy_set_header Host $host;
+  proxy_http_version 1.1;
+  proxy_buffering off;                   # /api/p/<id>/beads/stream is SSE
+}
+```
+
+Code that reuses `lib/api-client.ts` outside Scotty's own UI, such as a second
+front end that reaches Scotty's API through its own server, can point every call
+at another prefix without editing the file. Call `setApiRoot("/api/tracker")`
+once at startup, and requests go to `/api/tracker/api/...`; `apiUrl()` builds
+any other API URL, such as the live-update stream, under the same root. The file
+has only type imports and reads no environment variables, so it works outside
+Next as it ships.
+
+`scripts/test-base-path.mjs` checks a build under `/sub`; its header shows how
+to run it.
+
 ### Docker
 
 ```bash
@@ -273,6 +341,8 @@ Container limitations:
   the button shows an error in the container.
 - The bundled `bd` version is pinned in the Dockerfile (`ARG BD_VERSION`);
   override with `--build-arg BD_VERSION=<version>` to match your host.
+- To serve under a sub-path, build with `--build-arg SCOTTY_BASE_PATH=/board`
+  (see [Serving Scotty under a sub-path](#serving-scotty-under-a-sub-path)).
 - Opening the container as `http://localhost:3000` or by IP works as-is; to use
   a hostname, pass `-e SCOTTY_ALLOWED_HOSTS=<name>` (see
   [Opening Scotty by a hostname](#opening-scotty-by-a-hostname)).
@@ -380,6 +450,11 @@ npm run build         # typecheck + production build
 npm run lint          # eslint
 ```
 
+## Security
+
+Please report vulnerabilities privately, not in a public issue. See
+[SECURITY.md](SECURITY.md).
+
 ## License
 
 [MIT](LICENSE) © Brendan
@@ -460,3 +535,8 @@ team and me decide where to focus our time, and encourages us to keep adding
 updates and making it better. I truly appreciate everyone who shares feedback,
 including through this small usage signal. Seeing that something we've built
 is useful to you is inspiring. Thank you for being part of it.
+
+
+### Custom-only Board layout
+
+If a project defines custom statuses in Beads, turn on **Custom statuses only** in the Board toolbar. A direct link can include `?view=board&columns=custom`. This hides the built-in columns on the Board only and never changes status data. Cards with built-in statuses remain accessible in the List. Projects without custom statuses still show the usual Board. Custom-status cards with unresolved dependencies still appear in their own columns in this layout.
