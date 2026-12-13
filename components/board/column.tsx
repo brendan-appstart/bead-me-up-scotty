@@ -11,6 +11,7 @@ export interface ColumnDef {
   name: string;
   color: string;
   cmd: string;
+  hint?: string;
   droppable: boolean;
 }
 
@@ -45,7 +46,7 @@ export function Column({
           {cards.length}
         </span>
         <span className="flex-1" />
-        {control ?? <span className="font-mono text-[10.5px] text-[var(--text-3)]">{col.cmd}</span>}
+        {control ?? <span title={col.hint} className="font-mono text-[10.5px] text-[var(--text-3)]">{col.cmd}</span>}
       </div>
 
       <div
