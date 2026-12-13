@@ -17,8 +17,12 @@ import { RANK_STEP, planRanks } from "./order-ranks";
  * agents reading `bd list --json` see the order a person set. Chosen by the
  * `orderStore` setting.
  *
- * Only order writes (PUT /order) and switching the setting on write beads.
- * Reads never do, so the request guard and read-only mode cover every write.
+ * Beads are written by an order write (PUT /order), and by a project's first
+ * order read after the setting is on, which copies the order saved in this
+ * app (copyLocalOrder). The order route lets a read copy only when the same
+ * request could write, so the request guard and read-only mode cover every
+ * write. Switching the setting writes no bead: a project is copied when it is
+ * opened, so boards nobody opens are never touched.
  */
 export const RANK_KEY = "scotty.rank";
 
@@ -103,7 +107,9 @@ async function writeRanks(store: BeadsStore, ranks: Map<string, number>, actor: 
  * any other rank keeps it, so the copy never overwrites a rank. A copy cut short
  * by a failed write leaves only ranks of its own, so the next copy finishes it;
  * after that it writes nothing. config.json is left as it is, so switching back
- * to local returns to that order. Call with the project lock held; returns the
+ * to local returns to that order. Runs on a project's order reads and writes
+ * (see getColumnOrders), so a project is copied when it is first opened, not
+ * when the setting is switched. Call with the project lock held; returns the
  * beads as they are afterwards.
  */
 async function copyLocalOrder(
@@ -137,35 +143,26 @@ async function copyLocalOrder(
 }
 
 /**
- * Switching local → beads: copy every project's saved order across. Best effort
- * per project; one that cannot be reached is copied on its next order write.
+ * Column orders for a project. With `copyAs` (the actor to write as), a read
+ * also copies the order saved in this app into beads, for each column that
+ * holds no rank yet; without it, a read never writes, and a column that is not
+ * copied yet shows the saved order.
  */
-export async function copyAllLocalOrders(
-  projects: { id: string; store: () => Promise<BeadsStore> }[],
-  actor: string,
-) {
-  for (const p of projects) {
-    try {
-      const store = await p.store();
-      await withProjectLock(p.id, async () => {
-        // The setting may have been switched off again while this waited.
-        if (orderStoreOf(getConfig()) === "beads") await copyLocalOrder(p.id, store, await store.statuses(), actor);
-      });
-    } catch {
-      /* copied on the next order write */
-    }
-  }
-}
-
-/** Column orders for a project. Never writes. */
 export async function getColumnOrders(
   projectId: string,
   openStore: () => Promise<BeadsStore>,
+  copyAs?: string,
 ): Promise<Record<string, string[]>> {
   // The local backend never reads beads, so it needs no store (or bd) at all.
   if (orderStoreOf(getConfig()) !== "beads") return getLocalOrders(projectId);
   const store = await openStore();
-  return withProjectLock(projectId, async () => boardOrders(projectId, await store.list(), await store.statuses()));
+  return withProjectLock(projectId, async () => {
+    const statuses = await store.statuses();
+    // The setting may have been switched to local while this read waited for the lock.
+    const copy = copyAs !== undefined && orderStoreOf(getConfig()) === "beads";
+    const beads = copy ? await copyLocalOrder(projectId, store, statuses, copyAs) : await store.list();
+    return boardOrders(projectId, beads, statuses);
+  });
 }
 
 /**

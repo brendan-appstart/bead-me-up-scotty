@@ -237,12 +237,16 @@ the bead that moved. A column is renumbered only when a gap runs out. Lower
 ranks come first, and unranked beads follow by priority, as on the Board. An
 agent can place a bead itself with `bd update <id> --set-metadata scotty.rank=<n>`.
 
-Turning the setting on copies the saved order of each column that has no rank in
-beads yet; a column that has one keeps it. `config.json` is left as it is, so
-turning the setting off returns to that order. Read-only mode and the request
-guard block these writes like any other project change, and a failed write puts
-the card back where it was. `scripts/test-order-store.mjs` documents how to
-test it.
+With the setting on, a project's saved order is copied into beads the first time
+the project's order is read or written, which is when you open its Board or
+List, or drag a card: each column that has no rank in beads yet takes the saved
+order, and a column that has one keeps it. Turning the setting on writes nothing
+by itself, so projects you do not open are left as they are. `config.json` is
+left as it is, so turning the setting off returns to that order. Read-only mode
+and the request guard block these writes like any other project change (a read
+in read-only mode, or one sent from another website, shows the saved order and
+copies nothing), and a failed write puts the card back where it was.
+`scripts/test-order-store.mjs` documents how to test it.
 
 ### Opening Scotty by a hostname
 

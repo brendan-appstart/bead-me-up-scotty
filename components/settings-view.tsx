@@ -470,8 +470,9 @@ function ManualOrderCard() {
           <div className="text-[13px]">Store the manual order in beads</div>
           <div className="text-[11.5px] text-[var(--text-3)]">
             Writes a card&apos;s position to its scotty.rank metadata when you drag it, so agents
-            and other bd clients see the order you set. Off keeps it in this app only. Turning
-            it on copies your saved order into each column that has no rank in beads yet.
+            and other bd clients see the order you set. Off keeps it in this app only. When it
+            is on, opening a project copies your saved order into each of its columns that has
+            no rank in beads yet.
           </div>
         </div>
         <button

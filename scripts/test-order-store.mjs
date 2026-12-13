@@ -3,12 +3,12 @@
 // 1. The rank planner (lib/order-ranks.ts), in plain Node.
 // 2. The order API and the Board against an isolated, writable demo server
 //    started with the beads store. The demo store keeps ranks in memory, so
-//    start a fresh server for each run:
+//    start a fresh server, with a fresh config directory, for each run:
 //      BEADS_DEMO=1 SCOTTY_ORDER_STORE=beads POSTHOG_KEY='' XDG_CONFIG_HOME=/tmp/scotty-order-test npm run start -- --port 3198
 //      SCOTTY_TEST_URL=http://127.0.0.1:3198 node scripts/test-order-store.mjs
-// 3. A real bd repo across a server restart, when `bd` is on PATH: the test
-//    makes a throwaway repo and config directory, starts its own server from
-//    this build on them twice, and removes them afterwards.
+// 3. Real bd repos across a server restart, when `bd` is on PATH: the test
+//    makes two throwaway repos and a config directory, starts its own server
+//    from this build on them twice, and removes them afterwards.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -137,10 +137,12 @@ const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated, writable demo server started with SCOTTY_ORDER_STORE=beads");
 
 function api(root) {
+  // A header set to null is left out, like the Origin of a request a browser makes without one.
   const call = async (method, p, body, headers = {}) => {
+    const all = { "content-type": "application/json", origin: root, cookie: "scotty-viewer-mode=editing", ...headers };
     const res = await fetch(`${root}${p}`, {
       method,
-      headers: { "content-type": "application/json", origin: root, cookie: "scotty-viewer-mode=editing", ...headers },
+      headers: Object.fromEntries(Object.entries(all).filter(([, v]) => v !== null)),
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const json = await res.json();
@@ -152,12 +154,12 @@ function api(root) {
     return r.data;
   };
   const beadsOf = async (pid) => (await ok("GET", `/api/p/${pid}/beads`)).beads;
-  const orderOf = async (pid) => (await ok("GET", `/api/p/${pid}/order`)).orders;
+  const orderOf = async (pid, headers) => (await ok("GET", `/api/p/${pid}/order`, undefined, headers)).orders;
   const putOrder = (pid, columnId, ids) => ok("PUT", `/api/p/${pid}/order`, { columnId, ids });
   const setStore = (orderStore, headers) => ok("PUT", "/api/config", { orderStore }, headers);
   // A column's cards as the Board shows them: the order API's list, then the rest by priority and list order.
-  const shownOf = async (pid, columnId, ids) => {
-    const [beads, orders] = [await beadsOf(pid), await orderOf(pid)];
+  const shownOf = async (pid, columnId, ids, headers) => {
+    const [beads, orders] = [await beadsOf(pid), await orderOf(pid, headers)];
     const at = new Map((orders[columnId] ?? []).map((id, i) => [id, i]));
     const index = new Map(beads.map((b, i) => [b.id, { b, i }]));
     return shown(ids, at, (id) => index.get(id).b.priority * beads.length + index.get(id).i);
@@ -201,7 +203,7 @@ function api(root) {
   const [r0, r2, r3] = [await rankOf(x0), await rankOf(x2), await rankOf(x3)];
   assert.ok(r2 < r0 && (r3 === undefined || r0 < r3), `the moved bead's rank ${r0} sits between ${r2} and ${r3}`);
 
-  // An unchanged order and a read write nothing.
+  // An unchanged order writes nothing, and so does a read with no saved order left to copy.
   before = await stamp(pid);
   await tick();
   await putOrder(pid, "ready", moved);
@@ -262,25 +264,33 @@ function api(root) {
   assert.deepEqual(await written(pid, before), [], "a ranked column is never overwritten by the copy");
   assert.deepEqual(await shownOf(pid, "ready", ready), beadsOrder);
 
-  // An unranked column gets the saved order copied once, when the setting flips on
-  // in a writable request. In read-only mode the board shows the saved order and
-  // the first order write copies it.
+  // The saved order of an unranked column is copied lazily: switching the setting
+  // on writes no bead, and the project's first order read (or write) copies it,
+  // once. A read that could not write (read-only mode, or sent from another
+  // site) shows the saved order and copies nothing.
   const saved = [...started].reverse();
   await setStore("local");
   await putOrder(pid, "in_progress", saved);
   before = await stamp(pid);
   await tick();
-  await setStore("beads", { cookie: "scotty-viewer-mode=read-only" });
-  assert.deepEqual(await written(pid, before), [], "switching on in read-only mode writes nothing");
-  assert.deepEqual(await shownOf(pid, "in_progress", started), saved, "until it is copied, the saved order shows");
-  await setStore("local");
   await setStore("beads");
-  assert.deepEqual((await written(pid, before)).sort(), [...started].sort(), "switching on copies the saved order");
+  assert.deepEqual(await written(pid, before), [], "switching the setting on writes no bead");
+  for (const [what, headers] of [
+    ["read-only mode", { cookie: "scotty-viewer-mode=read-only" }],
+    ["a cross-site request", { origin: "http://evil.example" }],
+    ["a cross-site request without Origin", { origin: null, "sec-fetch-site": "cross-site" }],
+  ]) {
+    assert.deepEqual(await shownOf(pid, "in_progress", started, headers), saved, `${what}: the saved order shows`);
+    assert.deepEqual(await written(pid, before), [], `${what}: a read copies nothing`);
+  }
   assert.deepEqual(await shownOf(pid, "in_progress", started), saved);
+  assert.deepEqual((await written(pid, before)).sort(), [...started].sort(), "the first order read copies the saved order");
   before = await stamp(pid);
   await tick();
+  await orderOf(pid);
   await setStore("local");
   await setStore("beads");
+  await orderOf(pid);
   assert.deepEqual(await written(pid, before), [], "the copy runs once per column");
 
   // The Board: a drag writes one bead and survives a reload; a failed write puts
@@ -356,7 +366,7 @@ function api(root) {
   } finally {
     await browser.close();
   }
-  console.log("PASS: order API and Board on the beads store (one write per drag, guards, copy once, rollback on a failed write)");
+  console.log("PASS: order API and Board on the beads store (one write per drag, guards, a lazy copy once, rollback on a failed write)");
 }
 
 // ---- 3. A real bd repo across a server restart ------------------------------
@@ -368,10 +378,13 @@ if (!hasBd) {
   const root = fileURLToPath(new URL("..", import.meta.url));
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "scotty-order-")));
   const repo = path.join(tmp, "repo");
+  const other = path.join(tmp, "other");
   const config = path.join(tmp, "config");
-  fs.mkdirSync(repo);
-  execFileSync("git", ["init", "-q"], { cwd: repo });
-  execFileSync("bd", ["init", "--quiet", "--non-interactive", "--prefix", "ord"], { cwd: repo, stdio: "ignore" });
+  for (const [dir, prefix] of [[repo, "ord"], [other, "oth"]]) {
+    fs.mkdirSync(dir);
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    execFileSync("bd", ["init", "--quiet", "--non-interactive", "--prefix", prefix], { cwd: dir, stdio: "ignore" });
+  }
   // A custom status, so the order of a custom-status column is checked too.
   execFileSync("bd", ["config", "set", "status.custom", "review:wip"], { cwd: repo, stdio: "ignore" });
   const freePort = () => new Promise((resolve) => {
@@ -398,11 +411,14 @@ if (!hasBd) {
     server = await serve();
     let s = api(server.url);
     const pid = (await s.ok("POST", "/api/projects", { path: repo })).id;
+    const otherPid = (await s.ok("POST", "/api/projects", { path: other })).id;
     const saved = JSON.parse(fs.readFileSync(path.join(config, "bead-me-up-scotty", "config.json"), "utf8"));
     assert.ok(!("orderStore" in saved), "the SCOTTY_ORDER_STORE default is not written to config.json");
     const create = async (project, title) => (await s.ok("POST", `/api/p/${project}/beads`, { title, issue_type: "task", priority: 2 })).id;
     const ids = [];
     for (const title of ["order-a", "order-b", "order-c"]) ids.push(await create(pid, title));
+    const otherIds = [];
+    for (const title of ["other-a", "other-b", "other-c"]) otherIds.push(await create(otherPid, title));
     const target = (await s.shownOf(pid, "ready", ids)).reverse();
     await s.putOrder(pid, "ready", target);
     assert.deepEqual(await s.shownOf(pid, "ready", ids), target);
@@ -425,6 +441,8 @@ if (!hasBd) {
     const unranked = await s.shownOf(pid, "ready", ids);
     const savedOrder = [...unranked].reverse();
     await s.putOrder(pid, "ready", savedOrder);
+    const otherSaved = [...(await s.shownOf(otherPid, "ready", otherIds))].reverse();
+    await s.putOrder(otherPid, "ready", otherSaved);
     bd("update", savedOrder[0], "--set-metadata", `${RANK}=0`);
     await s.setStore("beads");
     assert.deepEqual(await s.shownOf(pid, "ready", ids), savedOrder, "the next copy finishes a partial one");
@@ -433,6 +451,12 @@ if (!hasBd) {
       return list.map((id) => listed.find((b) => b.id === id)?.metadata?.[RANK]);
     };
     assert.deepEqual(ranksIn(repo, savedOrder), [0, RANK_STEP, 2 * RANK_STEP]);
+
+    // Switching the setting on, and opening another project, writes nothing to a
+    // project nobody opened. Its first order write copies its saved order first.
+    assert.deepEqual(ranksIn(other, otherSaved), [undefined, undefined, undefined], "a project nobody opened is not written");
+    await s.putOrder(otherPid, "ready", otherSaved);
+    assert.deepEqual(ranksIn(other, otherSaved), [0, RANK_STEP, 2 * RANK_STEP], "the first order write copies the saved order");
 
     // A rank changed by another bd client reaches an open Board without a reload.
     const browser = await chromium.launch();
@@ -476,5 +500,5 @@ if (!hasBd) {
     if (server) await server.stop();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  console.log("PASS: real bd repo (bd list --json sees the order, it survives a restart, a partial copy is finished, the Board follows bd, a custom-status column keeps its order)");
+  console.log("PASS: real bd repos (bd list --json sees the order, it survives a restart, a partial copy is finished, a project nobody opened is not written until its first order write, the Board follows bd, a custom-status column keeps its order)");
 }
