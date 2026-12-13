@@ -36,6 +36,15 @@ export interface BeadsStore {
   removeDep(id: string, dependsOnId: string, actor: string): Promise<Bead>;
   /** Create a human approval gate that blocks `blocks` (`bd gate create --type human`). */
   createGate(blocks: string, reason: string | undefined, actor: string): Promise<Bead>;
+  /**
+   * Set (or, with null, remove) bd metadata keys on one bead. Other keys are
+   * left alone. Used to keep the manual board order in `scotty.rank`.
+   */
+  setMetadata(
+    id: string,
+    values: Record<string, string | number | null>,
+    actor: string,
+  ): Promise<Bead>;
   removeLabel(id: string, label: string, actor: string): Promise<Bead>;
   /**
    * For a `human-question` bead, `bd human respond`: a "Response: …" comment,
@@ -53,6 +62,10 @@ export interface BeadsStore {
 
 // One store per project id. Demo always maps to the shared in-memory store.
 const stores = new Map<string, BeadsStore>();
+// A store being opened. The Board's first load reads a project's beads and its
+// order at once; both share one open, so the project gets one store (with one
+// status cache) instead of two, one of which would be thrown away.
+const opening = new Map<string, Promise<BeadsStore>>();
 
 export async function getStore(projectId: string): Promise<BeadsStore> {
   if (projectId === DEMO_PROJECT.id) return demoStore;
@@ -60,6 +73,15 @@ export async function getStore(projectId: string): Promise<BeadsStore> {
   const cached = stores.get(projectId);
   if (cached) return cached;
 
+  let pending = opening.get(projectId);
+  if (!pending) {
+    pending = openStore(projectId).finally(() => opening.delete(projectId));
+    opening.set(projectId, pending);
+  }
+  return pending;
+}
+
+async function openStore(projectId: string): Promise<BeadsStore> {
   const project = getProject(projectId);
   if (!project || project.path === null) {
     throw new ConfigError(`Unknown project: ${projectId}`, "unknown_project");

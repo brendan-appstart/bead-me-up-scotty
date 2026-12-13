@@ -7,6 +7,8 @@ export interface Meta {
   humanAllowlist: string[];
   pollIntervalMs: number;
   gamification?: boolean;
+  /** Where the manual board order is stored (see Settings). */
+  orderStore?: "local" | "beads";
   /** Viewer mode (SCOTTY_READ_ONLY): the server refuses writes; the UI hides them. */
   readOnly?: boolean;
   /** Label prefix (SCOTTY_LANE_PREFIX) that partitions work into Focus-view lane chips. */
@@ -244,7 +246,8 @@ export const api = {
       }),
   },
 
-  // Manual per-column board ordering (stored in app config, not in beads).
+  // Manual per-column board ordering. Stored in app config, or in each bead's
+  // scotty.rank metadata when Settings -> Manual order keeps it in beads.
   order: {
     get: (projectId: string) =>
       request<{ orders: Record<string, string[]> }>(`${base(projectId)}/order`),
