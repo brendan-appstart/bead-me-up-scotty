@@ -15,6 +15,7 @@ import {
   arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { toast } from "sonner";
 import { Icon, typeIconName } from "@/components/icons";
 import { useApp } from "@/components/app-context";
 import { PriorityChip, OriginBadge } from "@/components/board/bead-card";
@@ -22,9 +23,10 @@ import { CopyableId } from "@/components/copyable-id";
 import { FilterBar } from "@/components/filter-bar";
 import { useOrder, useSetOrder } from "@/hooks/use-order";
 import { useSetStatus } from "@/hooks/use-beads";
+import { useColumnLayout } from "@/hooks/use-board-prefs";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { matchesFilters, labelOptionsFrom, assigneeOptionsFrom } from "@/lib/filters";
-import { buildBoardColumns, colOf } from "@/lib/board-columns";
+import { buildBoardColumns, colOf, dropNotice } from "@/lib/board-columns";
 import { beadOrigin, originTitle } from "@/lib/attribution";
 import {
   catColor,
@@ -60,7 +62,12 @@ export function ListView() {
   const { data: orderData } = useOrder(projectId);
   const setOrder = useSetOrder(projectId);
   const orders = React.useMemo(() => orderData?.orders ?? {}, [orderData]);
-  const boardColumns = React.useMemo(() => buildBoardColumns(meta?.statuses), [meta?.statuses]);
+  // The Board's column layout, so the List groups rows the same way.
+  const layout = useColumnLayout();
+  const boardColumns = React.useMemo(
+    () => buildBoardColumns(meta?.statuses, false, layout),
+    [meta?.statuses, layout],
+  );
   const columnOrder = React.useMemo(() => boardColumns.map((c) => c.id), [boardColumns]);
 
   const { filters, setFilters, showArchived, setShowArchived, clearFilters } =
@@ -78,11 +85,11 @@ export function ListView() {
   const colById = React.useMemo(() => {
     const m = new Map<string, string>();
     for (const b of beads) {
-      const c = colOf(b, index, meta?.statuses);
+      const c = colOf(b, index, meta?.statuses, layout);
       if (c) m.set(b.id, c);
     }
     return m;
-  }, [beads, index, meta?.statuses]);
+  }, [beads, index, meta?.statuses, layout]);
 
   // Sort: by board column order, then the column's shared manual rank, then priority.
   const rows = React.useMemo(() => {
@@ -147,6 +154,8 @@ export function ListView() {
       const bead = index.get(activeId);
       if (!bead || bead.status === target.status) return;
       setStatus.mutate({ id: activeId, status: target.status });
+      const notice = dropNotice(bead, target.id, index, layout, meta?.statuses);
+      if (notice) toast(notice.title, { description: notice.description });
     }
   }
 

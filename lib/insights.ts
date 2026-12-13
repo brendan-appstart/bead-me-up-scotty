@@ -2,7 +2,7 @@ import "server-only";
 import { BUILT_IN_STATUS_INFO, type Bead, type StatusInfo } from "./schema";
 import { originOf, type Origin } from "./attribution";
 import type { RawInteraction } from "./interactions";
-import { buildBoardColumns, colOf } from "./board-columns";
+import { buildBoardColumns, colOf, type ColumnLayout } from "./board-columns";
 import { makeIndex } from "./beads-view";
 
 /**
@@ -76,6 +76,7 @@ export function computeInsights(
   days: number,
   now: number,
   statuses: readonly StatusInfo[] = BUILT_IN_STATUS_INFO,
+  layout: ColumnLayout = "standard",
 ): InsightsData {
   const start = now - days * DAY;
   const index = makeIndex(beads);
@@ -169,11 +170,12 @@ export function computeInsights(
   aging.sort((a, b) => b.days - a.days);
 
   // Column counts (current snapshot) for WIP limits. Custom bd statuses are
-  // real board columns too, so Insights must use the same column model.
-  const boardColumns = buildBoardColumns(statuses);
+  // real board columns too, so Insights must use the same column model, in the
+  // browser's column layout.
+  const boardColumns = buildBoardColumns(statuses, false, layout);
   const counts = new Map(boardColumns.map((c) => [c.id, 0]));
   for (const b of beads) {
-    const col = colOf(b, index, statuses);
+    const col = colOf(b, index, statuses, layout);
     if (col) counts.set(col, (counts.get(col) ?? 0) + 1);
   }
   const columns = boardColumns.map((c) => ({
