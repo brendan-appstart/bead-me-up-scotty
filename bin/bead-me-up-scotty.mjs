@@ -139,12 +139,13 @@ async function portFree(port, host) {
 
 /**
  * Resolve the running server's /api/instance info if Scotty itself answers on
- * host:port, else null. Whatever holds the port may not be Scotty, so the
+ * host:port under this launch's base path, else null. A Scotty built with
+ * another base path does not answer there and counts as another program. Whatever holds the port may not be Scotty, so the
  * probe gives up after 3 s or 64 KB.
  */
 function probeScotty(host, port) {
   return new Promise((resolve) => {
-    const req = http.get({ host, port, path: "/api/instance" }, (res) => {
+    const req = http.get({ host, port, path: appPath("/api/instance") }, (res) => {
       let data = "";
       res.on("data", (c) => {
         data += c;

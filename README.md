@@ -262,7 +262,8 @@ The image's server keeps the build's base path, so `docker run -e` cannot change
 ```bash
 SCOTTY_BASE_PATH=/board npm run build
 SCOTTY_BASE_PATH=/board npm run start   # or, after `npm link`: SCOTTY_BASE_PATH=/board scotty
-# Scotty is now at http://localhost:3000/board ; /api/... is no longer served at the root
+# Scotty is now at http://localhost:3000/board (port 19847 when started with `scotty`);
+# /api/... is no longer served at the root
 ```
 
 Your proxy must pass the prefix through unchanged (do not strip it) and must
