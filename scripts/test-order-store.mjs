@@ -372,6 +372,8 @@ if (!hasBd) {
   fs.mkdirSync(repo);
   execFileSync("git", ["init", "-q"], { cwd: repo });
   execFileSync("bd", ["init", "--quiet", "--non-interactive", "--prefix", "ord"], { cwd: repo, stdio: "ignore" });
+  // A custom status, so the order of a custom-status column is checked too.
+  execFileSync("bd", ["config", "set", "status.custom", "review:wip"], { cwd: repo, stdio: "ignore" });
   const freePort = () => new Promise((resolve) => {
     const srv = net.createServer().listen(0, "127.0.0.1", () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
   });
@@ -398,8 +400,9 @@ if (!hasBd) {
     const pid = (await s.ok("POST", "/api/projects", { path: repo })).id;
     const saved = JSON.parse(fs.readFileSync(path.join(config, "bead-me-up-scotty", "config.json"), "utf8"));
     assert.ok(!("orderStore" in saved), "the SCOTTY_ORDER_STORE default is not written to config.json");
+    const create = async (project, title) => (await s.ok("POST", `/api/p/${project}/beads`, { title, issue_type: "task", priority: 2 })).id;
     const ids = [];
-    for (const title of ["order-a", "order-b", "order-c"]) ids.push((await s.ok("POST", `/api/p/${pid}/beads`, { title, issue_type: "task", priority: 2 })).id);
+    for (const title of ["order-a", "order-b", "order-c"]) ids.push(await create(pid, title));
     const target = (await s.shownOf(pid, "ready", ids)).reverse();
     await s.putOrder(pid, "ready", target);
     assert.deepEqual(await s.shownOf(pid, "ready", ids), target);
@@ -425,8 +428,11 @@ if (!hasBd) {
     bd("update", savedOrder[0], "--set-metadata", `${RANK}=0`);
     await s.setStore("beads");
     assert.deepEqual(await s.shownOf(pid, "ready", ids), savedOrder, "the next copy finishes a partial one");
-    const ranks = JSON.parse(execFileSync("bd", ["list", "--json"], { cwd: repo, encoding: "utf8" }));
-    assert.deepEqual(savedOrder.map((id) => ranks.find((b) => b.id === id)?.metadata?.[RANK]), [0, RANK_STEP, 2 * RANK_STEP]);
+    const ranksIn = (dir, list) => {
+      const listed = JSON.parse(execFileSync("bd", ["list", "--json"], { cwd: dir, encoding: "utf8" }));
+      return list.map((id) => listed.find((b) => b.id === id)?.metadata?.[RANK]);
+    };
+    assert.deepEqual(ranksIn(repo, savedOrder), [0, RANK_STEP, 2 * RANK_STEP]);
 
     // A rank changed by another bd client reaches an open Board without a reload.
     const browser = await chromium.launch();
@@ -453,9 +459,22 @@ if (!hasBd) {
     } finally {
       await browser.close();
     }
+
+    // A custom-status column keeps its order in beads too.
+    const reviews = [];
+    for (const title of ["review-a", "review-b", "review-c"]) {
+      const id = await create(pid, title);
+      await s.ok("POST", `/api/p/${pid}/beads/${id}/status`, { status: "review" });
+      reviews.push(id);
+    }
+    const reviewOrder = [...(await s.shownOf(pid, "status:review", reviews))].reverse();
+    await s.putOrder(pid, "status:review", reviewOrder);
+    assert.deepEqual(await s.shownOf(pid, "status:review", reviews), reviewOrder, "a custom-status column keeps its order");
+    const reviewRanks = ranksIn(repo, reviewOrder);
+    assert.ok(reviewRanks.slice(0, -1).every((r, k) => typeof r === "number" && (k === 0 || r > reviewRanks[k - 1])), `bd list --json carries it: ${reviewRanks}`);
   } finally {
     if (server) await server.stop();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  console.log("PASS: real bd repo (bd list --json sees the order, it survives a restart, a partial copy is finished, the Board follows bd)");
+  console.log("PASS: real bd repo (bd list --json sees the order, it survives a restart, a partial copy is finished, the Board follows bd, a custom-status column keeps its order)");
 }

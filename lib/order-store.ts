@@ -1,5 +1,5 @@
 import "server-only";
-import type { Bead } from "./schema";
+import type { Bead, StatusInfo } from "./schema";
 import type { BeadsStore } from "./store";
 import { colOf } from "./board-columns";
 import {
@@ -50,18 +50,24 @@ function fallbackOf(beads: Bead[]): (id: string) => number {
   return (id) => at.get(id) ?? Number.POSITIVE_INFINITY;
 }
 
+/** Each bead's board column, with the project's statuses (custom ones get their own columns). */
+function columnsOf(beads: Bead[], statuses: readonly StatusInfo[]): Map<string, string | null> {
+  const index = new Map(beads.map((b) => [b.id, b]));
+  return new Map(beads.map((b) => [b.id, colOf(b, index, statuses)]));
+}
+
 /**
  * The order of each column that holds a rank: its ranked beads, lowest rank
  * first, then its unranked beads in the Board's fallback order. The list is
  * complete, so the Board and the List view, which break ties differently,
  * show the same order. A column with no rank is left out.
  */
-function deriveOrders(beads: Bead[]): Record<string, string[]> {
-  const index = new Map(beads.map((b) => [b.id, b]));
+function deriveOrders(beads: Bead[], statuses: readonly StatusInfo[]): Record<string, string[]> {
+  const columns = columnsOf(beads, statuses);
   const fallback = fallbackOf(beads);
   const byColumn = new Map<string, { id: string; rank: number | null }[]>();
   for (const bead of beads) {
-    const col = colOf(bead, index);
+    const col = columns.get(bead.id);
     if (!col) continue;
     byColumn.set(col, [...(byColumn.get(col) ?? []), { id: bead.id, rank: rankOf(bead) }]);
   }
@@ -83,8 +89,8 @@ function deriveOrders(beads: Bead[]): Record<string, string[]> {
  * The board's order: a column that holds a rank shows the ranks; one that holds
  * none yet shows the order saved in this app, until the copy below runs.
  */
-function boardOrders(projectId: string, beads: Bead[]): Record<string, string[]> {
-  return { ...getLocalOrders(projectId), ...deriveOrders(beads) };
+function boardOrders(projectId: string, beads: Bead[], statuses: readonly StatusInfo[]): Record<string, string[]> {
+  return { ...getLocalOrders(projectId), ...deriveOrders(beads, statuses) };
 }
 
 async function writeRanks(store: BeadsStore, ranks: Map<string, number>, actor: string) {
@@ -100,12 +106,17 @@ async function writeRanks(store: BeadsStore, ranks: Map<string, number>, actor: 
  * to local returns to that order. Call with the project lock held; returns the
  * beads as they are afterwards.
  */
-async function copyLocalOrder(projectId: string, store: BeadsStore, actor: string): Promise<Bead[]> {
+async function copyLocalOrder(
+  projectId: string,
+  store: BeadsStore,
+  statuses: readonly StatusInfo[],
+  actor: string,
+): Promise<Bead[]> {
   const beads = await store.list();
   const local = getLocalOrders(projectId);
   if (!Object.keys(local).length) return beads;
   const index = new Map(beads.map((b) => [b.id, b]));
-  const columnOf = new Map(beads.map((b) => [b.id, colOf(b, index)]));
+  const columnOf = columnsOf(beads, statuses);
   const ranks = new Map<string, number>();
   for (const [col, ids] of Object.entries(local)) {
     // Only the beads that are still in that column; a moved bead takes no rank from it.
@@ -138,7 +149,7 @@ export async function copyAllLocalOrders(
       const store = await p.store();
       await withProjectLock(p.id, async () => {
         // The setting may have been switched off again while this waited.
-        if (orderStoreOf(getConfig()) === "beads") await copyLocalOrder(p.id, store, actor);
+        if (orderStoreOf(getConfig()) === "beads") await copyLocalOrder(p.id, store, await store.statuses(), actor);
       });
     } catch {
       /* copied on the next order write */
@@ -154,7 +165,7 @@ export async function getColumnOrders(
   // The local backend never reads beads, so it needs no store (or bd) at all.
   if (orderStoreOf(getConfig()) !== "beads") return getLocalOrders(projectId);
   const store = await openStore();
-  return withProjectLock(projectId, async () => boardOrders(projectId, await store.list()));
+  return withProjectLock(projectId, async () => boardOrders(projectId, await store.list(), await store.statuses()));
 }
 
 /**
@@ -176,17 +187,16 @@ export async function setColumnOrder(
     // the store or the lock; the order then goes where the setting says now.
     if (orderStoreOf(getConfig()) !== "beads") return setLocalOrder(projectId, columnId, ids);
     // Read the beads only now that the lock is held, so the plan is current.
-    const beads = await copyLocalOrder(projectId, store, actor);
+    const statuses = await store.statuses();
+    const beads = await copyLocalOrder(projectId, store, statuses, actor);
     const index = new Map(beads.map((b) => [b.id, b]));
+    const columns = columnsOf(beads, statuses);
     // Only the beads that are in this column now: one that moved to another
     // column since the Board drew it must not take a rank from this one.
-    const inColumn = ids.filter((id) => {
-      const bead = index.get(id);
-      return bead !== undefined && colOf(bead, index) === columnId;
-    });
+    const inColumn = ids.filter((id) => columns.get(id) === columnId);
     const ranks = planRanks(inColumn, (id) => rankOf(index.get(id)), fallbackOf(beads));
-    if (!ranks.size) return boardOrders(projectId, beads);
+    if (!ranks.size) return boardOrders(projectId, beads, statuses);
     await writeRanks(store, ranks, actor);
-    return boardOrders(projectId, await store.list());
+    return boardOrders(projectId, await store.list(), statuses);
   });
 }
