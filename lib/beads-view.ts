@@ -1,4 +1,4 @@
-import type { Bead } from "./schema";
+import type { Bead, StatusInfo } from "./schema";
 import { BLOCKING_DEP_TYPES } from "./schema";
 
 /**
@@ -13,6 +13,18 @@ import { BLOCKING_DEP_TYPES } from "./schema";
  */
 export function needsHuman(b: Bead): boolean {
   return (b.labels ?? []).includes("human") && b.status !== "closed" && b.status !== "deferred";
+}
+
+/**
+ * A bead that exists only to get a person's answer opts in with this label.
+ * Respond and Dismiss then do what `bd human respond` / `bd human dismiss` do:
+ * close it, so it no longer blocks the beads that wait on it (#88). Without the label
+ * both leave the bead open, for an agent that asked on its own work bead.
+ */
+export const HUMAN_QUESTION_LABEL = "human-question";
+
+export function isHumanQuestion(b: Bead): boolean {
+  return (b.labels ?? []).includes(HUMAN_QUESTION_LABEL);
 }
 
 /**
@@ -39,6 +51,28 @@ export function readyHumanGate(b: Bead, index: Map<string, Bead>): boolean {
 export function gateBlocks(gateId: string, beads: Bead[]): Bead[] {
   return beads.filter((b) =>
     (b.dependencies ?? []).some((d) => d.depends_on_id === gateId && BLOCKING_DEP_TYPES.includes(d.type as never)),
+  );
+}
+
+/** Statuses of beads that no answer moves on: done, or set aside on purpose. */
+const NOT_WAITING_STATUSES = new Set(["closed", "deferred", "pinned"]);
+
+/**
+ * Active beads that wait on this bead's answer (a blocking dependency on it).
+ * A hint on the Needs You card only: it never changes what Respond does.
+ * `parent-child` is left out, as in blockingDeps(): a child does not wait on
+ * its parent's answer. Closed, deferred and pinned beads are left out too.
+ */
+export function waitingOnAnswer(id: string, beads: Bead[]): Bead[] {
+  return beads.filter(
+    (b) =>
+      !NOT_WAITING_STATUSES.has(b.status) &&
+      (b.dependencies ?? []).some(
+        (d) =>
+          d.depends_on_id === id &&
+          d.type !== "parent-child" &&
+          BLOCKING_DEP_TYPES.includes(d.type as never),
+      ),
   );
 }
 
@@ -82,11 +116,15 @@ export function closeReasonOf(b: Bead): string {
 
 export type StatusCategory = "done" | "wip" | "blocked" | "frozen" | "active";
 
-export function category(status: string): StatusCategory {
+export function category(status: string, statuses?: readonly StatusInfo[]): StatusCategory {
+  // Keep Scotty's special built-in visual semantics stable; `bd statuses`
+  // reports `blocked` as WIP, but Scotty deliberately renders it as blocked.
   if (status === "closed") return "done";
   if (status === "in_progress" || status === "hooked") return "wip";
   if (status === "blocked") return "blocked";
   if (status === "deferred" || status === "pinned") return "frozen";
+  const dynamic = statuses?.find((s) => s.name === status)?.category;
+  if (dynamic) return dynamic;
   return "active";
 }
 
@@ -97,8 +135,8 @@ const CAT_COLORS: Record<StatusCategory, string> = {
   frozen: "#64748b",
   active: "#3b82f6",
 };
-export function catColor(status: string): string {
-  return CAT_COLORS[category(status)];
+export function catColor(status: string, statuses?: readonly StatusInfo[]): string {
+  return CAT_COLORS[category(status, statuses)];
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -111,7 +149,10 @@ const STATUS_LABELS: Record<string, string> = {
   hooked: "Hooked",
 };
 export function statusLabel(status: string): string {
-  return STATUS_LABELS[status] ?? status;
+  const known = STATUS_LABELS[status];
+  if (known) return known;
+  const label = status.replace(/[_-]+/g, " ");
+  return label ? label.charAt(0).toUpperCase() + label.slice(1) : label;
 }
 
 const PRIO_COLORS = ["#ef4444", "#f97316", "#eab308", "#0ea5e9", "#64748b"];
@@ -238,6 +279,135 @@ export function epicProgress(
   const total = kids.length;
   const closed = kids.filter((k) => k.status === "closed").length;
   return { closed, total, pct: total ? Math.round((closed / total) * 100) : 0 };
+}
+
+/**
+ * A node of the Epics screen's nested epic tree (GH #40): one epic with its
+ * direct children — nested epics and plain tasks alike.
+ */
+export type EpicTreeNode = {
+  bead: Bead;
+  children: EpicTreeNode[];
+};
+
+/** Roots and siblings share one order: open before closed, then priority, then id. */
+function epicTreeOrder(a: Bead, b: Bead): number {
+  return (
+    Number(a.status === "closed") - Number(b.status === "closed") ||
+    a.priority - b.priority ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+/**
+ * Build the nested epic tree for the Epics screen (GH #40).
+ *
+ * Every epic appears exactly once: an epic whose parent is another epic hangs
+ * off that parent instead of also rendering as its own top-level card, so a
+ * four-level hierarchy reads as one tree rather than four unrelated cards.
+ * Parent cycles cannot swallow epics — their members have no root above them,
+ * so any epic the root walk does not reach is appended as an additional root.
+ */
+export function buildEpicTree(beads: Bead[]): EpicTreeNode[] {
+  const byId = new Map<string, Bead>();
+  for (const bead of beads) {
+    if (!byId.has(bead.id)) byId.set(bead.id, bead);
+  }
+
+  const epicIds = new Set<string>();
+  for (const bead of byId.values()) {
+    if (bead.issue_type === "epic") epicIds.add(bead.id);
+  }
+
+  // One pass collects each epic's direct children — nested epics and plain
+  // tasks alike — the same shape childrenCountMap uses. A task's own children
+  // are not collected, so tasks stay leaves as on the flat screen.
+  const childEdges = new Map<string, Bead[]>();
+  for (const bead of byId.values()) {
+    for (const dependency of bead.dependencies ?? []) {
+      if (dependency.type !== "parent-child" || !epicIds.has(dependency.depends_on_id)) continue;
+      const siblings = childEdges.get(dependency.depends_on_id);
+      if (siblings) siblings.push(bead);
+      else childEdges.set(dependency.depends_on_id, [bead]);
+    }
+  }
+
+  // An epic parented by a non-epic (or by a bead bd export dropped) has no
+  // epic above it, so it roots here rather than vanishing with its parent.
+  const roots: Bead[] = [];
+  for (const bead of byId.values()) {
+    if (!epicIds.has(bead.id)) continue;
+    const parent = parentOf(bead, byId);
+    if (!parent || !epicIds.has(parent.id)) roots.push(bead);
+  }
+  roots.sort(epicTreeOrder);
+
+  const visited = new Set<string>();
+  const build = (bead: Bead): EpicTreeNode => {
+    visited.add(bead.id);
+    const children = (childEdges.get(bead.id) ?? [])
+      .filter((child) => !visited.has(child.id))
+      .sort(epicTreeOrder);
+    return { bead, children: children.map(build) };
+  };
+
+  const tree = roots.map(build);
+  // Cycle members (A the parent of B while B is the parent of A) have no root
+  // above them, so the walk above never reaches them. Append them as roots
+  // rather than dropping epics the user can no longer see at all; the visited
+  // guard keeps an epic that an earlier orphan already pulled in unique.
+  const orphans = [...byId.values()]
+    .filter((bead) => epicIds.has(bead.id))
+    .sort(epicTreeOrder);
+  for (const orphan of orphans) {
+    if (visited.has(orphan.id)) continue;
+    tree.push(build(orphan));
+  }
+  return tree;
+}
+
+/**
+ * Apply the Epics screen's "hide closed" filter to a nested tree.
+ *
+ * A closed node is dropped and its still-open epic descendants are promoted to
+ * the nearest visible ancestor, so hiding a closed epic cannot hide open work
+ * beneath it. Tasks under a hidden epic go with it — on the flat screen they
+ * were only reachable through the hidden card. `keepId` survives the filter: a
+ * focused closed epic stays for the first render, until the focus effect turns
+ * the filter off.
+ */
+export function filterEpicTreeClosed(nodes: EpicTreeNode[], keepId?: string): EpicTreeNode[] {
+  const visible: EpicTreeNode[] = [];
+  for (const node of nodes) {
+    if (node.bead.status === "closed" && node.bead.id !== keepId) {
+      for (const child of filterEpicTreeClosed(node.children, keepId)) {
+        if (child.bead.issue_type === "epic") visible.push(child);
+      }
+    } else {
+      visible.push({ ...node, children: filterEpicTreeClosed(node.children, keepId) });
+    }
+  }
+  return visible;
+}
+
+/**
+ * Epic ancestors of `beadId`, nearest first — the chain the Epics screen must
+ * auto-expand so a focused nested epic is in the DOM to scroll to (GH #40).
+ * Stops at the first non-epic parent and on malformed cycles.
+ */
+export function epicAncestorIds(beads: Bead[], beadId: string): string[] {
+  const index = makeIndex(beads);
+  const ancestors: string[] = [];
+  const seen = new Set<string>([beadId]);
+  let cursor = index.get(beadId);
+  while (cursor) {
+    const parent = parentOf(cursor, index);
+    if (!parent || parent.issue_type !== "epic" || seen.has(parent.id)) break;
+    ancestors.push(parent.id);
+    seen.add(parent.id);
+    cursor = parent;
+  }
+  return ancestors;
 }
 
 // ---- relative time ----

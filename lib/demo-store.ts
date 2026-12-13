@@ -1,7 +1,8 @@
 import "server-only";
-import { beadSchema, type Bead, type CreateInput, type UpdateInput, type DepType, type Dependency } from "./schema";
+import { beadSchema, BUILT_IN_STATUS_INFO, type Bead, type CreateInput, type UpdateInput, type DepType, type Dependency, type StatusInfo } from "./schema";
 import type { BeadsStore, DoctorInfo } from "./store";
 import { demoBeads } from "./demo-data";
+import { isHumanQuestion } from "./beads-view";
 
 /**
  * In-memory store backed by the demo dataset in `lib/demo-data.ts`. Used when bd
@@ -20,6 +21,9 @@ function find(id: string): Bead {
 
 export const demoStore: BeadsStore = {
   kind: "demo",
+  async statuses(): Promise<StatusInfo[]> {
+    return BUILT_IN_STATUS_INFO.map((status) => ({ ...status, custom: false }));
+  },
   async list() {
     return beads.map((b) => ({ ...b }));
   },
@@ -151,6 +155,21 @@ export const demoStore: BeadsStore = {
     b.labels = (b.labels ?? []).filter((l) => l !== label);
     b.updated_at = nowIso();
     return { ...b };
+  },
+  async respondHuman(id, text, actor) {
+    const b = find(id);
+    if (!isHumanQuestion(b)) return null;
+    if (b.status === "closed") return { ...b };
+    // Mirror `bd human respond`: a "Response: …" comment, then close as "Responded".
+    await demoStore.addComment(id, `Response: ${text}`, actor);
+    return demoStore.setStatus(id, "closed", actor, "Responded");
+  },
+  async dismissHuman(id, actor) {
+    const b = find(id);
+    if (!isHumanQuestion(b)) return null;
+    if (b.status === "closed") return { ...b };
+    // Mirror `bd human dismiss`: close as "Dismissed", no comment.
+    return demoStore.setStatus(id, "closed", actor, "Dismissed");
   },
   async archive(id) {
     const b = find(id);

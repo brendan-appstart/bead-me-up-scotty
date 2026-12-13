@@ -13,6 +13,7 @@ import { readInteractions } from "../interactions";
 import { computeGamification } from "../gamification";
 import { buildReport, reportCss } from "./report";
 import type { Bead } from "../schema";
+import type { ShowcaseSite } from "./site-path";
 
 const pExecFile = promisify(execFile);
 
@@ -55,12 +56,18 @@ function eleventyBin(): string {
 const safeSlug = (id: string) => id.replace(/[^a-zA-Z0-9_-]/g, "-");
 
 /** Where the built site lives. Real projects keep it in .beads (gitignored). */
-function outputBase(opts: ShowcaseOptions): string {
+function outputBase(opts: Pick<ShowcaseOptions, "projectId" | "scope">): string {
   if (opts.scope === "project" && opts.projectId !== DEMO_PROJECT.id) {
     const p = getProject(opts.projectId);
     if (p && p.path) return path.join(p.path, ".beads", "showcase");
   }
   return path.join(os.tmpdir(), `bmus-showcase-${safeSlug(opts.projectId)}-${opts.scope}`);
+}
+
+/** The site folder and index page for a project and scope, built or not. */
+export function showcaseSite(projectId: string, scope: ShowcaseOptions["scope"]): ShowcaseSite {
+  const outDir = path.join(outputBase({ projectId, scope }), "_site");
+  return { outDir, indexPath: path.join(outDir, "index.html") };
 }
 
 async function gatherBeads(opts: ShowcaseOptions): Promise<Bead[]> {

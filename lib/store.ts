@@ -1,5 +1,5 @@
 import "server-only";
-import type { Bead, CreateInput, UpdateInput, DepType } from "./schema";
+import type { Bead, CreateInput, UpdateInput, DepType, StatusInfo } from "./schema";
 import { getProject, touchProject, DEMO_PROJECT, ConfigError } from "./config";
 import { createBdStore, isBdAvailable } from "./bd";
 import { demoStore } from "./demo-store";
@@ -21,6 +21,7 @@ export interface DoctorInfo {
 export interface BeadsStore {
   kind: "bd" | "demo";
   list(): Promise<Bead[]>;
+  statuses(): Promise<StatusInfo[]>;
   get(id: string): Promise<Bead | null>;
   create(input: CreateInput, actor: string): Promise<Bead>;
   update(id: string, patch: UpdateInput, actor: string): Promise<Bead>;
@@ -45,6 +46,16 @@ export interface BeadsStore {
     actor: string,
   ): Promise<Bead>;
   removeLabel(id: string, label: string, actor: string): Promise<Bead>;
+  /**
+   * For a `human-question` bead, `bd human respond`: a "Response: …" comment,
+   * then close with reason "Responded"; the `human` label stays, as the CLI
+   * leaves it. The label is read in the same serialized step as the write.
+   * Returns null when the bead has no such label (the caller keeps today's
+   * behaviour), and the bead unchanged when it is already closed (a retry).
+   */
+  respondHuman(id: string, text: string, actor: string): Promise<Bead | null>;
+  /** The same for `bd human dismiss`: close with reason "Dismissed". */
+  dismissHuman(id: string, actor: string): Promise<Bead | null>;
   archive(id: string, actor: string): Promise<Bead>;
   doctor(): Promise<DoctorInfo>;
 }
