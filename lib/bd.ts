@@ -40,8 +40,23 @@ export class BdError extends Error {
 }
 
 /**
- * Run a bd command. Args are passed as an array (no shell) so titles and
- * descriptions are injection-safe. Always requests the JSON envelope.
+ * A bead id reaches bd as a positional argument, and bd reads a flag anywhere
+ * in its argv. No bead id starts with "-", so one that does is refused here
+ * and never reaches bd.
+ */
+function idArg(id: string): string {
+  if (typeof id !== "string" || id === "" || id.startsWith("-")) {
+    throw new BdError("Invalid bead id", "invalid_id");
+  }
+  return id;
+}
+
+/**
+ * Run a bd command. Args are passed as an array (no shell), so there is no
+ * shell to inject into. bd itself still reads a flag anywhere in its argv, so
+ * free text must never be a bare positional argument: it goes as the value of
+ * a flag (`--title=<text>`, `--description <text>`), or after `--`, and ids
+ * go through idArg(). Always requests the JSON envelope.
  */
 async function runBdRaw(
   args: string[],
@@ -165,7 +180,7 @@ export function createBdStore(repoPath: string): BeadsStore {
   async function show(id: string): Promise<Bead> {
     // bd 1.0.5 `show <id> --json` returns its envelope `data` as an ARRAY even
     // for a single id, while beadSchema expects one object. Unwrap before parse.
-    const data = await runBdJson(["show", id], ro);
+    const data = await runBdJson(["show", idArg(id)], ro);
     const rec = Array.isArray(data) ? data[0] : data;
     if (!rec) throw new BdError(`bead ${id} not found`, "not_found");
     const parsed = beadSchema.safeParse(rec);
@@ -209,9 +224,12 @@ export function createBdStore(repoPath: string): BeadsStore {
 
     create(input: CreateInput, actor: string) {
       return serializeWrite(repoPath, async () => {
+        // The title is the value of --title=, never a positional argument, so
+        // a title that starts with "-" stays a title. bd refuses a positional
+        // title that starts with "-", also after "--".
         const args = [
           "create",
-          input.title,
+          `--title=${input.title}`,
           "-t",
           input.issue_type,
           "--priority",
@@ -224,7 +242,7 @@ export function createBdStore(repoPath: string): BeadsStore {
         const created = await runBdJson<{ id: string }>(args, rw(actor));
         const id = created.id;
         if (input.backlog) {
-          await runBdRaw(["update", id, "-s", "deferred"], rw(actor));
+          await runBdRaw(["update", idArg(id), "-s", "deferred"], rw(actor));
         }
         return show(id);
       });
@@ -232,7 +250,7 @@ export function createBdStore(repoPath: string): BeadsStore {
 
     update(id, patch: UpdateInput, actor: string) {
       return serializeWrite(repoPath, async () => {
-        const args = ["update", id];
+        const args = ["update", idArg(id)];
         if (patch.title !== undefined) args.push("--title", patch.title);
         if (patch.description !== undefined) args.push("--description", patch.description);
         if (patch.status !== undefined) args.push("-s", patch.status);
@@ -264,7 +282,7 @@ export function createBdStore(repoPath: string): BeadsStore {
     setStatus(id, status, actor, reason) {
       return serializeWrite(repoPath, async () => {
         if (status === "closed") {
-          const args = ["close", id];
+          const args = ["close", idArg(id)];
           // Only `bd close --reason` persists a close reason, and re-closing an
           // already-closed bead won't overwrite it — so this is the one chance
           // to record why. Args go through execFile, so prose is safe verbatim.
@@ -272,7 +290,7 @@ export function createBdStore(repoPath: string): BeadsStore {
           if (trimmed) args.push("--reason", trimmed);
           await runBdRaw(args, rw(actor));
         } else {
-          await runBdRaw(["update", id, "-s", status], rw(actor));
+          await runBdRaw(["update", idArg(id), "-s", status], rw(actor));
         }
         return show(id);
       });
@@ -280,27 +298,29 @@ export function createBdStore(repoPath: string): BeadsStore {
 
     remove(id, actor) {
       return serializeWrite(repoPath, async () => {
-        await runBdRaw(["delete", id, "--force"], rw(actor));
+        await runBdRaw(["delete", idArg(id), "--force"], rw(actor));
       });
     },
 
     addComment(id, text, actor) {
       return serializeWrite(repoPath, async () => {
-        await runBdRaw(["comment", id, text], rw(actor));
+        // "--" ends the flags, so the text after it is the comment whatever it
+        // starts with.
+        await runBdRaw(["comment", idArg(id), "--", text], rw(actor));
         return show(id);
       });
     },
 
     addDep(id, dependsOnId, type: DepType, actor) {
       return serializeWrite(repoPath, async () => {
-        await runBdRaw(["dep", "add", id, dependsOnId, "-t", type], rw(actor));
+        await runBdRaw(["dep", "add", idArg(id), idArg(dependsOnId), "-t", type], rw(actor));
         return show(id);
       });
     },
 
     removeDep(id, dependsOnId, actor) {
       return serializeWrite(repoPath, async () => {
-        await runBdRaw(["dep", "remove", id, dependsOnId], rw(actor));
+        await runBdRaw(["dep", "remove", idArg(id), idArg(dependsOnId)], rw(actor));
         return show(id);
       });
     },
@@ -317,7 +337,7 @@ export function createBdStore(repoPath: string): BeadsStore {
 
     removeLabel(id, label, actor) {
       return serializeWrite(repoPath, async () => {
-        await runBdRaw(["update", id, "--remove-label", label], rw(actor));
+        await runBdRaw(["update", idArg(id), "--remove-label", label], rw(actor));
         return show(id);
       });
     },
@@ -331,7 +351,7 @@ export function createBdStore(repoPath: string): BeadsStore {
         const current = await show(id);
         if (!isHumanQuestion(current)) return null;
         if (current.status === "closed") return current;
-        await runBdRaw(["human", "respond", id, "--response", text], rw(actor));
+        await runBdRaw(["human", "respond", idArg(id), "--response", text], rw(actor));
         return show(id);
       });
     },
@@ -341,15 +361,15 @@ export function createBdStore(repoPath: string): BeadsStore {
         const current = await show(id);
         if (!isHumanQuestion(current)) return null;
         if (current.status === "closed") return current;
-        await runBdRaw(["human", "dismiss", id], rw(actor));
+        await runBdRaw(["human", "dismiss", idArg(id)], rw(actor));
         return show(id);
       });
     },
 
     archive(id, actor) {
       return serializeWrite(repoPath, async () => {
-        await runBdRaw(["close", id], rw(actor));
-        await runBdRaw(["label", "add", id, "archived"], rw(actor));
+        await runBdRaw(["close", idArg(id)], rw(actor));
+        await runBdRaw(["label", "add", idArg(id), "archived"], rw(actor));
         return show(id);
       });
     },
