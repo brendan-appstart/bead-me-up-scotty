@@ -2,8 +2,7 @@
 import * as React from "react";
 import {
   DndContext,
-  MouseSensor,
-  TouchSensor,
+  PointerSensor,
   useSensor,
   useSensors,
   closestCenter,
@@ -27,7 +26,6 @@ import { useUrlFilters } from "@/hooks/use-url-filters";
 import { matchesFilters, labelOptionsFrom, assigneeOptionsFrom } from "@/lib/filters";
 import { buildBoardColumns, colOf } from "@/lib/board-columns";
 import { beadOrigin, originTitle } from "@/lib/attribution";
-import { mergeVisibleOrder } from "@/lib/column-order";
 import {
   catColor,
   statusLabel,
@@ -74,11 +72,7 @@ export function ListView() {
   // One pass, not childrenOf() per row (that would be O(n^2)).
   const childCounts = React.useMemo(() => childrenCountMap(beads), [beads]);
 
-  const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
-    // A swipe scrolls the page. A press of 250 ms starts a drag.
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
-  );
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
   // Which board column each bead belongs to (shared with the Board view).
   const colById = React.useMemo(() => {
@@ -145,11 +139,7 @@ export function ListView() {
       const oldI = ids.indexOf(activeId);
       const newI = ids.indexOf(overId);
       if (oldI === -1 || newI === -1 || oldI === newI) return;
-      // `ids` is only the visible rows; merge so hidden beads keep their ranks.
-      setOrder.mutate({
-        columnId: activeCol,
-        ids: mergeVisibleOrder(orders[activeCol], ids, arrayMove(ids, oldI, newI)),
-      });
+      setOrder.mutate({ columnId: activeCol, ids: arrayMove(ids, oldI, newI) });
     } else {
       // Across columns → status change (cross-column = status, like the Board).
       const target = boardColumns.find((c) => c.id === overCol);
@@ -301,7 +291,7 @@ function Row({
         opacity: isDragging ? 0.4 : 1,
         zIndex: isDragging ? 10 : undefined,
       }}
-      className={`flex w-full cursor-pointer touch-manipulation items-center gap-3 rounded-[10px] border @max-[740px]:flex-wrap @max-[740px]:gap-y-1 bg-[var(--surface)] px-[13px] py-[9px] text-left transition-[border-color,box-shadow] hover:border-[var(--border-strong)] hover:shadow-[var(--shadow)] focus-visible:outline-none ${
+      className={`flex w-full cursor-pointer touch-none items-center gap-3 rounded-[10px] border @max-[740px]:flex-wrap @max-[740px]:gap-y-1 bg-[var(--surface)] px-[13px] py-[9px] text-left transition-[border-color,box-shadow] hover:border-[var(--border-strong)] hover:shadow-[var(--shadow)] focus-visible:outline-none ${
         selectedBeadId === bead.id
           ? "border-[var(--brand)] ring-2 ring-[var(--brand)]/30"
           : "border-border"

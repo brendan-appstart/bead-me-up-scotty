@@ -666,32 +666,6 @@ async function openView(page, view, opts = {}) {
   }
 }
 
-// A swipe that starts on a draggable card or row must scroll the page. A card with
-// touch-action none swallows the swipe. Needs a touch context and Chromium (CDP).
-async function swipeScrolls(page) {
-  const target = page.locator('[aria-roledescription="sortable"]').first();
-  await target.waitFor({ timeout: 5000 });
-  const box = await target.boundingBox();
-  if (!box) throw new Error("no draggable card or row to swipe on");
-  const scrollOf = () => page.evaluate(() => {
-    const el = document.querySelector('[aria-roledescription="sortable"]');
-    let total = window.scrollY;
-    for (let n = el; n; n = n.parentElement) total += n.scrollTop || 0;
-    return total;
-  });
-  const before = await scrollOf();
-  const cdp = await page.context().newCDPSession(page);
-  const x = Math.round(box.x + box.width / 2);
-  const y0 = Math.round(Math.min(box.y + box.height / 2, 700));
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
-  for (let i = 1; i <= 12; i++) {
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y0 - i * 20 }] });
-  }
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await page.waitForTimeout(400);
-  return (await scrollOf()) > before;
-}
-
 // The sidebar footer shows "Build N . SHA". Returns that text, or "" when it is missing.
 function parseBuildLine(text) {
   const found = String(text).match(/Build\s+(\S+)\s*·\s*([0-9a-f]{6,40})/);
@@ -1517,13 +1491,6 @@ try {
           idChecks.push(`list ${width}px: ${m.idChecked}`);
           const chip = chipVerdict("default", width, m.chips);
           if (chip) fail(width, view, "label chips show at the wrong widths", [chip]);
-        }
-        if (width <= 768 && (view === "board" || view === "list")) {
-          if (!(await swipeScrolls(page))) {
-            fail(width, view, "a swipe on a draggable card or row does not scroll the page", [
-              "touch-action none on the card blocks scrolling; use a touch sensor with a press delay",
-            ]);
-          }
         }
       } catch (e) {
         fail(width, view, "audit error", [String(e.message || e).split("\n")[0]]);

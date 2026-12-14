@@ -2,8 +2,7 @@
 import * as React from "react";
 import {
   DndContext,
-  MouseSensor,
-  TouchSensor,
+  PointerSensor,
   useSensor,
   useSensors,
   closestCorners,
@@ -23,7 +22,6 @@ import { useBoardPrefs } from "@/hooks/use-board-prefs";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { useUrlState } from "@/hooks/use-url-state";
 import { isBlocked, childrenCountMap } from "@/lib/beads-view";
-import { mergeVisibleOrder } from "@/lib/column-order";
 import { FilterBar } from "@/components/filter-bar";
 import { matchesFilters, labelOptionsFrom, assigneeOptionsFrom } from "@/lib/filters";
 import {
@@ -91,9 +89,7 @@ export function Board() {
   const [now] = React.useState(() => Date.now());
 
   const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
-    // A swipe scrolls the page. A press of 250 ms starts a drag.
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
   );
 
   // The card being dragged and the column under the pointer. The card renders in a
@@ -207,11 +203,7 @@ export function Board() {
     const oldIndex = ids.indexOf(activeId);
     const newIndex = overRaw === activeCol ? ids.length - 1 : ids.indexOf(overRaw);
     if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) return;
-    // `ids` is only the visible cards; merge so hidden beads keep their ranks.
-    setOrder.mutate({
-      columnId: activeCol,
-      ids: mergeVisibleOrder(orders[activeCol], ids, arrayMove(ids, oldIndex, newIndex)),
-    });
+    setOrder.mutate({ columnId: activeCol, ids: arrayMove(ids, oldIndex, newIndex) });
   }
 
   const draggingBead = draggingId ? index.get(draggingId) : undefined;
