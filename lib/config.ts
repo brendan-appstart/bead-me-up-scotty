@@ -163,7 +163,8 @@ function slug(s: string): string {
     s
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "project"
+      // The line above leaves single dashes only, so one at each end is all there is to trim.
+      .replace(/^-|-$/g, "") || "project"
   );
 }
 function makeId(absPath: string, taken: Set<string>): string {
