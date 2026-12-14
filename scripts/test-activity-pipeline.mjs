@@ -62,13 +62,19 @@ try {
   page.setDefaultTimeout(7000);
   page.on("pageerror", (e) => errors.push(e.message));
   let activity = items;
+  let total; // undefined: the route's answer without a total, as before
+  let beadList = beads;
+  let statuses; // undefined: built-in statuses only
   await page.route("**/api/p/demo/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/beads/stream")) return route.abort();
-    if (path.endsWith("/activity")) return route.fulfill({ json: { items: activity } });
+    if (path.endsWith("/activity")) return route.fulfill({ json: { items: activity, total } });
     if (path.endsWith("/beads")) {
       return route.fulfill({
-        json: { beads, meta: { kind: "demo", humanActor: "Reviewer", humanAllowlist: ["Reviewer"] } },
+        json: {
+          beads: beadList,
+          meta: { kind: "demo", humanActor: "Reviewer", humanAllowlist: ["Reviewer"], statuses },
+        },
       });
     }
     return route.fulfill({ json: beads.find((b) => path.endsWith(`/beads/${b.id}`)) ?? {} });
@@ -176,6 +182,70 @@ try {
   assert.equal(await page.locator("[data-activity-actor]").count(), 0, "no Agents row without actors");
   await page.getByRole("button", { name: "Remove filter Ready" }).click();
   await page.waitForFunction(() => !new URL(location.href).searchParams.has("stage"));
+  activity = items;
+
+  // The Agents row says when it reads only the newest slice of a longer log.
+  await page.goto(`${base}/p/demo?view=activity`);
+  await expectFeed(ALL, "feed back with events");
+  const agentsSection = page.locator('[data-activity-section="Agents"]');
+  assert.match(await agentsSection.innerText(), /active now$/m, "no window note when the log fits");
+  assert.doesNotMatch(await agentsSection.innerText(), /events/);
+  total = 400;
+  await page.reload();
+  await page.getByText("1 active now · last 6 of 400 events").waitFor();
+  await page.getByRole("button", { name: "About the Agents row" }).hover();
+  await page.locator('[data-activity-help="Agents"]').getByText(/Only the last 6 events are read/).waitFor();
+  await page.mouse.move(1400, 950);
+  total = undefined;
+
+  // Each row collapses, remembers it per browser, and keeps its filters.
+  const toggleRow = (name) => page.getByRole("button", { name, exact: true });
+  await agent("Reviewer").click();
+  await expectFeed(["e2", "e4", "e6"], "actor filter before collapsing");
+  await toggleRow("Agents").click();
+  assert.equal(await toggleRow("Agents").getAttribute("aria-expanded"), "false");
+  assert.equal(await page.locator("[data-activity-actor]").count(), 0, "a closed row hides its cards");
+  await expectFeed(["e2", "e4", "e6"], "closing the row keeps its filter");
+  await page.getByRole("button", { name: "Remove filter Reviewer" }).waitFor();
+  await toggleRow("Pipeline").click();
+  assert.equal(await page.locator("[data-activity-stage]").count(), 0);
+  assert.deepEqual(
+    JSON.parse(await page.evaluate(() => localStorage.getItem("bmus.activity.sections"))),
+    { agents: true, pipeline: true },
+  );
+  await page.reload();
+  await expectFeed(["e2", "e4", "e6"], "filter survives the reload");
+  assert.equal(await toggleRow("Agents").getAttribute("aria-expanded"), "false", "closed state survives a reload");
+  assert.equal(await toggleRow("Pipeline").getAttribute("aria-expanded"), "false");
+  await toggleRow("Agents").click();
+  await toggleRow("Pipeline").click();
+  await agent("Reviewer").waitFor();
+  await stage("ready").waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("bmus.activity.sections")), "{}");
+
+  // The Pipeline follows the Board's columns, custom statuses included.
+  statuses = [
+    { name: "open", category: "active" },
+    { name: "in_progress", category: "wip" },
+    { name: "blocked", category: "wip" },
+    { name: "deferred", category: "frozen" },
+    { name: "closed", category: "done" },
+    { name: "pinned", category: "frozen" },
+    { name: "hooked", category: "wip" },
+    { name: "ready_for_review", category: "wip", custom: true },
+  ];
+  beadList = [...beads, bead("t-review", "Waiting for review", { status: "ready_for_review" })];
+  await page.goto(`${base}/p/demo?view=activity`);
+  await stage("status:ready_for_review").waitFor();
+  const stageOrder = await page.locator("[data-activity-stage]").evaluateAll((els) =>
+    els.map((e) => e.getAttribute("data-activity-stage")),
+  );
+  assert.deepEqual(
+    stageOrder,
+    ["backlog", "ready", "in_progress", "status:ready_for_review", "blocked", "done"],
+    "custom column sits where the Board puts it",
+  );
+  assert.match(await stage("status:ready_for_review").innerText(), /1\s*1 task\s*t-review/i);
 
   assert.deepEqual(errors, [], "no page errors");
   console.log("PASS: activity agents and pipeline rows toggle stacking feed filters");
