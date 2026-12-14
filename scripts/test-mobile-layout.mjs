@@ -98,8 +98,8 @@ const widths = [360, 390, 768];
 // 1100 and 1200 px are between 1024 and the 1280 desktop width: the sidebar and the page header
 // compete for room there, and a header that does not wrap loses its right-hand controls.
 // 1016 px is the first width where list rows stop wrapping with the default sidebar (the pane
-// content is 744 px, over the 740 px threshold). 1024 and 1050 px are where the label chips first
-// show (lg), so a long label can push a row sideways there.
+// content is 744 px, over the 740 px threshold). From 1024 px (lg) the row is the desktop row,
+// with the label chips shown, so a long label can push a row sideways at 1024 and 1050 px.
 const layoutOnlyWidths = [820, 1000, 1016, 1024, 1050, 1100, 1200];
 const MIN_TARGET = 44;
 const MIN_INPUT_FONT = 16;
@@ -122,7 +122,7 @@ if (!selftest) {
 const shotsDir = process.env.SCOTTY_SHOTS_DIR;
 
 // Runs in the page. Returns plain data only.
-function measure({ minTarget, minInputFont, minTextFont, listView = false, deskWidth = 1024 }) {
+function measure({ minTarget, minInputFont, minTextFont, listView = false, deskWidth = 1024, desktopListRow = false }) {
   const labelOf = (el) => el.getAttribute("aria-label") || el.getAttribute("title")
     || (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 30)
     || el.getAttribute("placeholder") || "";
@@ -357,6 +357,9 @@ function measure({ minTarget, minInputFont, minTextFont, listView = false, deskW
     // A child row in an open epic (any nesting depth) gets the same 120px as a list row title.
     const isEpicChildTitle = el.matches("span.flex-1") && el.closest('[data-epic-id] > div:not([aria-expanded]) > div[role="button"]');
     const isRowTitle = isEpicChildTitle || (listView && el.matches(".truncate") && el.tagName !== "BUTTON" && !el.hasAttribute("data-label-chip") && el.closest("[data-keyboard-bead-id]"));
+    // From lg the list row is main's desktop row (review on #129), which does not wrap. With a wide
+    // sidebar its title can be cut short, as on main, so desktopListRow skips list row titles.
+    if (desktopListRow && isRowTitle && !isEpicChildTitle) continue;
     if (text.length > 8 && w < (isRowTitle ? 120 : 60) && el.scrollWidth > el.clientWidth + 1 && out.slivers.length < 8) out.slivers.push(`${describe(el)} ${w}px wide`);
   }
 
@@ -407,13 +410,12 @@ const failures = [];
 const desktop = {};
 const compared = { controls: 0, views: 0 };
 const idChecks = [];
-// Whether the long-label chips must show, by sidebar pass and viewport width. The chips show when the
-// list pane content is 890px or more: the default sidebar gives 752px at 1024, 778px at 1050,
-// 828px at 1100 and 928px at 1200; the 400px sidebar gives 580px at 1024, 656px at 1100,
-// 836px at 1280 and 996px at 1440. A row with two 140px chips needs about 883px of content.
+// Whether the long-label chips must show, by sidebar pass and viewport width. The chips use
+// main's rule: hidden below lg (1024px) and shown from lg, whatever the sidebar width. Review on
+// #129 asked desktop to keep that rule, so a 1024-1130px window with the sidebar open keeps them.
 const CHIPS_SHOWN = {
-  default: { 1024: false, 1050: false, 1100: false, 1200: true },
-  "sidebar-400": { 1024: false, 1100: false, 1280: false, 1440: true },
+  default: { 1000: false, 1016: false, 1024: true, 1050: true, 1100: true, 1200: true },
+  "sidebar-400": { 1024: true, 1100: true, 1280: true, 1440: true },
 };
 function chipProblem(pass, width, shown) {
   const want = (CHIPS_SHOWN[pass] || {})[width];
@@ -606,18 +608,19 @@ async function routeFixture(page) {
 // gets one bead with a 14 character id, which is cut off by the old 88px column at 640-1023px.
 const LONG_ID_BEAD = "bd-c552.3";
 const LONG_ID = "bd-abcdef12345";
-// Two label chips with no maximum width, on an open bead that shows in the list and the board.
+// Two long label chips, on an open bead that shows in the list and the board. Only below lg
+// (1024px): from lg the list row is main's desktop row, which the 1280px compare covers.
 const LONG_LABEL_BEAD = "bd-9f2a.4";
 const LONG_LABELS = ["a-very-long-label-name-for-testing-one", "a-very-long-label-name-for-testing-two"];
 
-async function routeLongId(page) {
+async function routeLongId(page, { longLabels = true } = {}) {
   await page.route("**/api/p/demo/beads", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const res = await route.fetch();
     const json = await res.json();
     for (const b of json.beads || []) {
       if (b.id === LONG_ID_BEAD) b.id = LONG_ID;
-      if (b.id === LONG_LABEL_BEAD) b.labels = LONG_LABELS;
+      if (longLabels && b.id === LONG_LABEL_BEAD) b.labels = LONG_LABELS;
     }
     return route.fulfill({ response: res, json });
   });
@@ -628,7 +631,8 @@ async function openView(page, view, opts = {}) {
   const fixtures = Boolean(opts.fixtures) || page.viewportSize().width < 1280;
   if (view === "drawer" || view === "drawer-markdown") await routeFixture(page);
   // The 1280px baseline was recorded with the demo ids, so desktop keeps them.
-  if ((view === "list" || view === "board") && fixtures) await routeLongId(page);
+  const longLabels = page.viewportSize().width < 1024;
+  if ((view === "list" || view === "board") && fixtures) await routeLongId(page, { longLabels });
   await page.goto(`${base}/p/demo?${viewQuery(view)}`, { waitUntil: "domcontentloaded" });
   await page.locator("main, [role='main'], h1, h2").first().waitFor({ timeout: 15000 });
   // The beads stream keeps the network busy, so wait a fixed time for the first render.
@@ -641,7 +645,7 @@ async function openView(page, view, opts = {}) {
     // Without the long id on the page the id check would pass on nothing.
     await page.locator(`button[title="Copy ${LONG_ID}"]`).first().waitFor({ timeout: 10000 });
   }
-  if ((view === "list" || view === "board") && fixtures) {
+  if ((view === "list" || view === "board") && fixtures && longLabels) {
     // The list hides the chips below 1024px, so wait for the element and not for its display.
     await page.getByText(LONG_LABELS[0], { exact: true }).first().waitFor({ state: "attached", timeout: 10000 });
   }
@@ -1270,9 +1274,9 @@ async function runSelftest() {
   results.push({ name: "desktop compare: a run limited to the list checks no entry", ok: listOnly.length === 0, detail: listOnly.join(" | ") || "no problem" });
   resetAccepted();
   const chipCases = [
-    ["default", 1050, true, 1], ["default", 1024, true, 1], ["default", 1100, true, 1],
-    ["default", 1100, false, 0], ["default", 1050, false, 0], ["default", 1200, false, 1], ["default", 1200, true, 0],
-    ["sidebar-400", 1100, true, 1], ["sidebar-400", 1280, true, 1], ["sidebar-400", 1280, false, 0],
+    ["default", 1000, true, 1], ["default", 1000, false, 0], ["default", 1016, true, 1],
+    ["default", 1024, false, 1], ["default", 1024, true, 0], ["default", 1100, false, 1], ["default", 1200, true, 0],
+    ["sidebar-400", 1024, false, 1], ["sidebar-400", 1024, true, 0], ["sidebar-400", 1100, true, 0],
     ["sidebar-400", 1440, false, 1], ["sidebar-400", 1440, true, 0],
   ];
   for (const [pass, width, shown, problems] of chipCases) {
@@ -1557,7 +1561,7 @@ try {
         await openView(page, view, { fixtures: true });
         const m = await page.evaluate(measure, {
           minTarget: MIN_TARGET, minInputFont: MIN_INPUT_FONT, minTextFont: MIN_TEXT_FONT,
-          listView: view === "list",
+          listView: view === "list", desktopListRow: view === "list" && width >= 1024,
         });
         report(width, label, m, true);
         if (view === "list") {
