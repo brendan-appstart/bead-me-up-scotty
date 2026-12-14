@@ -2,10 +2,11 @@
 //
 // For every view and for the widths 360, 390 and 768 px this checks:
 //   - the page does not scroll sideways (the graph canvas is exempt)
-//   - every visible control is at least 44x44 px
+//   - every visible control is at least 24x24 px (WCAG 2.5.8), and a control with the
+//     tap-target class (navigation, primary actions) is at least 44x44 px
 //   - the main element uses at least 14 px (a guard: the app shell is text-sm),
-//     every input, textarea and select uses at least 16 px, and no visible
-//     text is below 12 px
+//     every input, textarea and select uses at least 16 px, and no text inside a
+//     tap-target control is below 12 px
 // Exempt: the graph canvas (react-flow pane and its nodes), which pans and zooms.
 // A checkbox or radio is measured by its enclosing label, not by the 20 px box.
 // The audit fails when that label wraps more than one control.
@@ -101,7 +102,10 @@ const widths = [360, 390, 768];
 // content is 744 px, over the 740 px threshold). From 1024 px (lg) the row is the desktop row,
 // with the label chips shown, so a long label can push a row sideways at 1024 and 1050 px.
 const layoutOnlyWidths = [820, 1000, 1016, 1024, 1050, 1100, 1200];
+// A tap-target control (navigation, primary actions) is 44x44. Every other control is 24x24
+// (WCAG 2.5.8, level AA), so dense controls keep their size (review on #129).
 const MIN_TARGET = 44;
+const MIN_DENSE_TARGET = 24;
 const MIN_INPUT_FONT = 16;
 // The app shell is text-sm (14px). The floor guards against a regression of that size.
 const MIN_BASE_FONT = 14;
@@ -122,7 +126,7 @@ if (!selftest) {
 const shotsDir = process.env.SCOTTY_SHOTS_DIR;
 
 // Runs in the page. Returns plain data only.
-function measure({ minTarget, minInputFont, minTextFont, listView = false, deskWidth = 1024, desktopListRow = false }) {
+function measure({ minTarget, minDenseTarget = 24, minInputFont, minTextFont, listView = false, deskWidth = 1024, desktopListRow = false }) {
   const labelOf = (el) => el.getAttribute("aria-label") || el.getAttribute("title")
     || (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 30)
     || el.getAttribute("placeholder") || "";
@@ -214,6 +218,7 @@ function measure({ minTarget, minInputFont, minTextFont, listView = false, deskW
     wideBlocks: [],
     overflowing: [],
     smallTargets: [],
+    smallDense: [],
     squashed: [],
     slivers: [],
     idCut: [],
@@ -328,8 +333,12 @@ function measure({ minTarget, minInputFont, minTextFont, listView = false, deskW
     const aloneInParent = Boolean(para) && para.tagName === "P"
       && (para.textContent || "").trim() === (el.textContent || "").trim();
     const inlineLink = el.tagName === "A" && getComputedStyle(el).display === "inline" && !aloneInParent;
-    if (!inlineLink && (w < minTarget || h < minTarget)) {
-      out.smallTargets.push(`${describe(el)} ${w}x${h}${box === el ? "" : " (label)"}`);
+    // The class sits on the control or, for a checkbox or radio, on its label.
+    // A link that is all of its paragraph gets the 44px target from .bd-md-solo-link, so it is one too.
+    const tapTarget = el.classList.contains("tap-target") || box.classList.contains("tap-target") || aloneInParent;
+    const need = tapTarget ? minTarget : minDenseTarget;
+    if (!inlineLink && (w < need || h < need)) {
+      (tapTarget ? out.smallTargets : out.smallDense).push(`${describe(el)} ${w}x${h}${box === el ? "" : " (label)"}`);
     }
     // Squashed control: its content spills out below the box (a flex item that shrank).
     if (!isToggle && !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && el.children.length) {
@@ -393,6 +402,9 @@ function measure({ minTarget, minInputFont, minTextFont, listView = false, deskW
     if (!n.nodeValue.trim()) continue;
     const el = n.parentElement;
     if (!el || !visible(el) || inCanvas(el) || el.closest("script, style, noscript")) continue;
+    // Only text in a tap-target control has the 12px floor. Captions and badges elsewhere keep
+    // their desktop size (review on #129).
+    if (!el.closest(".tap-target")) continue;
     const fs = parseFloat(getComputedStyle(el).fontSize);
     if (fs < minTextFont) {
       const key = describe(el);
@@ -473,7 +485,8 @@ function report(width, label, m, layoutOnly = false) {
   fail(width, label, "an element scrolls sideways", m.sideScrollers);
   if (!layoutOnly) {
     if (m.mainFont < MIN_BASE_FONT) fail(width, label, `page base font (main under ${MIN_BASE_FONT}px)`, [`${m.mainFont}px`]);
-    fail(width, label, `controls under ${MIN_TARGET}x${MIN_TARGET}`, m.smallTargets);
+    fail(width, label, `tap-target controls under ${MIN_TARGET}x${MIN_TARGET}`, m.smallTargets);
+    fail(width, label, `controls under ${MIN_DENSE_TARGET}x${MIN_DENSE_TARGET}`, m.smallDense);
     fail(width, label, "a label wraps more than one control", m.sharedLabels);
   }
   fail(width, label, "control content spills out of its box", m.squashed);
@@ -486,7 +499,7 @@ function report(width, label, m, layoutOnly = false) {
   fail(width, label, "control outside the screen or clipped", m.offscreen);
   if (!layoutOnly) {
     fail(width, label, `inputs under ${MIN_INPUT_FONT}px`, m.smallInputs);
-    fail(width, label, `text under ${MIN_TEXT_FONT}px`, m.smallText);
+    fail(width, label, `text under ${MIN_TEXT_FONT}px in a tap-target control`, m.smallText);
   }
 }
 
@@ -978,37 +991,67 @@ async function runSelftest() {
     {
       name: "tap target: an inline link in a sentence of a description is exempt",
       html: `<main style="font:16px sans-serif"><div class="bd-md"><p>See <a href="#x">this link</a> in the text.</p></div></main>`,
-      kinds: (k) => !k.some((x) => x.startsWith("controls under")),
+      kinds: (k) => !k.some((x) => /^(tap-target )?controls under/.test(x)),
     },
     {
       name: "tap target: a standalone link in a description is measured",
       html: `<main style="font:16px sans-serif"><div class="bd-md"><p><a href="#x">alone on its line</a></p></div></main>`,
-      kinds: (k) => k.some((x) => x.startsWith("controls under")),
+      kinds: (k) => k.some((x) => /^(tap-target )?controls under/.test(x)),
     },
     {
       name: "tap target: a link alone in a list item is exempt (the renderer adds no tap target there)",
       html: `<main style="font:16px sans-serif"><div class="bd-md"><ul><li><a href="#x">alone in an item</a></li></ul></div></main>`,
-      kinds: (k) => !k.some((x) => x.startsWith("controls under")),
+      kinds: (k) => !k.some((x) => /^(tap-target )?controls under/.test(x)),
     },
     {
       name: "solo link: a bold link that is all of its paragraph is measured (the renderer gives it a tap target)",
       html: `<main style="font:16px sans-serif"><div class="bd-md"><p class="bd-md-solo-link"><strong><a href="#x">bold link</a></strong></p></div></main>`,
-      kinds: (k) => k.some((x) => x.startsWith("controls under")),
+      kinds: (k) => k.some((x) => /^(tap-target )?controls under/.test(x)),
     },
     {
       name: "solo link: a link in bold and italic that is all of its paragraph is measured",
       html: `<main style="font:16px sans-serif"><div class="bd-md"><p class="bd-md-solo-link"><em><strong><a href="#x">nested link</a></strong></em></p></div></main>`,
-      kinds: (k) => k.some((x) => x.startsWith("controls under")),
+      kinds: (k) => k.some((x) => /^(tap-target )?controls under/.test(x)),
     },
     {
       name: "solo link: a nested solo link with the 44px target passes",
       html: `<main style="font:16px sans-serif"><div class="bd-md"><p class="bd-md-solo-link"><strong><a href="#x" style="display:inline-flex;align-items:center;min-height:44px;min-width:44px">bold link</a></strong></p></div></main>`,
-      kinds: (k) => !k.some((x) => x.startsWith("controls under")),
+      kinds: (k) => !k.some((x) => /^(tap-target )?controls under/.test(x)),
     },
     {
       name: "solo link: a link inside bold text in a sentence is exempt",
       html: `<main style="font:16px sans-serif"><div class="bd-md"><p>See <strong><a href="#x">this link</a></strong> in the text.</p></div></main>`,
-      kinds: (k) => !k.some((x) => x.startsWith("controls under")),
+      kinds: (k) => !k.some((x) => /^(tap-target )?controls under/.test(x)),
+    },
+    {
+      name: "dense control: a 28px icon button passes the 24px floor",
+      html: `<main style="font:16px sans-serif"><button style="width:28px;height:28px;padding:0">x</button></main>`,
+      kinds: (k) => !k.some((x) => /^(tap-target )?controls under/.test(x)),
+    },
+    {
+      name: "dense control: a 20px icon button fails the 24px floor",
+      html: `<main style="font:16px sans-serif"><button style="width:20px;height:20px;padding:0">x</button></main>`,
+      kinds: (k) => k.some((x) => x.startsWith("controls under 24x24")),
+    },
+    {
+      name: "tap target: a 36px button with the tap-target class fails the 44px rule",
+      html: `<main style="font:16px sans-serif"><button class="tap-target" style="width:80px;height:36px;padding:0">New</button></main>`,
+      kinds: (k) => k.some((x) => x.startsWith("tap-target controls under 44x44")),
+    },
+    {
+      name: "tap target: a 44px button with the tap-target class passes",
+      html: `<main style="font:16px sans-serif"><button class="tap-target" style="width:80px;height:44px;padding:0">New</button></main>`,
+      kinds: (k) => !k.some((x) => /^(tap-target )?controls under/.test(x)),
+    },
+    {
+      name: "small text: an 11px badge outside a tap-target control passes",
+      html: `<main style="font:16px sans-serif"><span style="font-size:11px">P2</span></main>`,
+      kinds: (k) => !k.some((x) => x.startsWith("text under")),
+    },
+    {
+      name: "small text: 11px text inside a tap-target control fails",
+      html: `<main style="font:16px sans-serif"><button class="tap-target" style="width:80px;height:44px"><span style="font-size:11px">sample data</span></button></main>`,
+      kinds: (k) => k.some((x) => x.startsWith("text under 12px in a tap-target control")),
     },
     {
       name: "vertical clip: a control below the bottom of an overflow hidden box is clipped",

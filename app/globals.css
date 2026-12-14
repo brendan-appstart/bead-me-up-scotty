@@ -448,11 +448,16 @@ html[data-theme="rose-pine"] {
 
 /* Phones and small tablets. 48rem is the width at which the shell
    switches to the desktop sidebar, so this range includes 768px. Rules here are
-   not in a cascade layer, so they beat the Tailwind utilities without !important. */
+   not in a cascade layer, so they beat the Tailwind utilities without !important.
+
+   Tap targets come in two sizes, after review on #129:
+   - every control gets at least 24x24 px (WCAG 2.5.8, level AA), so dense
+     controls (icon buttons, chips, the copyable id) stay small but tappable;
+   - a control with the `tap-target` class gets 44x44 px. Put it on navigation,
+     primary actions and form fields, not on dense controls. */
 @media (max-width: 48rem) {
-  /* Tap targets of at least 44x44 px. An article card is excluded: it is a flex
-     item that holds other content, and a fixed min-height would let a flex column
-     squash it below its content height. */
+  /* An article card is excluded: it is a flex item that holds other content, and
+     a fixed min-height would let a flex column squash it below its content height. */
   button,
   a[href],
   select,
@@ -465,6 +470,10 @@ html[data-theme="rose-pine"] {
   [role="switch"],
   [role="option"],
   input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]) {
+    min-height: 24px;
+    min-width: 24px;
+  }
+  .tap-target:not(article) {
     min-height: 44px;
     min-width: 44px;
   }
@@ -479,6 +488,11 @@ html[data-theme="rose-pine"] {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
+    min-height: 24px;
+    min-width: 24px;
+  }
+  label.tap-target:has(> input[type="checkbox"]),
+  label.tap-target:has(> input[type="radio"]) {
     min-height: 44px;
     min-width: 44px;
   }
@@ -488,13 +502,20 @@ html[data-theme="rose-pine"] {
   select {
     font-size: 16px;
   }
-  /* Captions and badges: nothing below 12px. Form fields keep the 16px rule above. */
-  [class*="text-[9px]"]:not(input):not(textarea):not(select),
-  [class*="text-[9.5px]"]:not(input):not(textarea):not(select),
-  [class*="text-[10px]"]:not(input):not(textarea):not(select),
-  [class*="text-[10.5px]"]:not(input):not(textarea):not(select),
-  [class*="text-[11px]"]:not(input):not(textarea):not(select),
-  [class*="text-[11.5px]"]:not(input):not(textarea):not(select) {
+  /* No text below 12px inside a tap-target control. Captions and badges elsewhere
+     keep their desktop size. Form fields keep the 16px rule above. */
+  .tap-target[class*="text-[9px]"],
+  .tap-target[class*="text-[9.5px]"],
+  .tap-target[class*="text-[10px]"],
+  .tap-target[class*="text-[10.5px]"],
+  .tap-target[class*="text-[11px]"],
+  .tap-target[class*="text-[11.5px]"],
+  .tap-target [class*="text-[9px]"],
+  .tap-target [class*="text-[9.5px]"],
+  .tap-target [class*="text-[10px]"],
+  .tap-target [class*="text-[10.5px]"],
+  .tap-target [class*="text-[11px]"],
+  .tap-target [class*="text-[11.5px]"] {
     font-size: 12px;
   }
   /* Chart axis labels are SVG text with a font-size attribute. */

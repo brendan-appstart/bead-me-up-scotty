@@ -100,7 +100,7 @@ export function Sidebar({
               key={n.key}
               onClick={() => onView(n.key)}
               className={cn(
-                "flex w-full items-center gap-[10px] rounded-[9px] px-[10px] py-2 text-left text-[13.5px] transition-colors",
+                "tap-target flex w-full items-center gap-[10px] rounded-[9px] px-[10px] py-2 text-left text-[13.5px] transition-colors",
                 active
                   ? "bg-[var(--brand-weak)] font-semibold text-[var(--brand)]"
                   : "font-medium text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]",
@@ -180,7 +180,7 @@ export function Sidebar({
           <button
             onClick={toggle}
             title="Toggle theme"
-            className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-border bg-[var(--surface)] text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+            className="tap-target flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-border bg-[var(--surface)] text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
           >
             <Icon name={mode === "dark" ? "sun" : "moon"} size={15} />
           </button>
