@@ -119,22 +119,31 @@ function parseArgs(argv) {
   return opts;
 }
 
-/** Resolve true if `port` can be bound on `host`, else false. */
+/**
+ * Resolve true if `port` can be bound on `host`, else false. An address this
+ * machine doesn't have (e.g. ::1 with IPv6 off) can't hold the port either, so
+ * EADDRNOTAVAIL and EAFNOSUPPORT count as free.
+ */
 function canBind(port, host) {
   return new Promise((resolve) => {
     const srv = net.createServer();
-    srv.once("error", () => resolve(false));
+    srv.once("error", (err) => resolve(err.code === "EADDRNOTAVAIL" || err.code === "EAFNOSUPPORT"));
     srv.once("listening", () => srv.close(() => resolve(true)));
     srv.listen({ port, host });
   });
 }
 
 /**
- * Resolve true if `port` is free on 0.0.0.0 and on the host Next will bind.
- * `localhost` usually resolves to ::1, which a 0.0.0.0 probe can't see.
+ * Resolve true if `port` is free on 0.0.0.0, on both loopback addresses and on
+ * the host Next will bind. On macOS a wildcard probe succeeds even when another
+ * program holds the port on 127.0.0.1 or ::1, and `localhost` resolves to only
+ * one of them, while http://localhost:<port> may reach either.
  */
 async function portFree(port, host) {
-  return (await canBind(port, "0.0.0.0")) && (await canBind(port, host));
+  for (const h of new Set(["0.0.0.0", "127.0.0.1", "::1", host])) {
+    if (!(await canBind(port, h))) return false;
+  }
+  return true;
 }
 
 /**
