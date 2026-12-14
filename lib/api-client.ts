@@ -30,7 +30,10 @@ export interface ActivityItem {
   at: string;
 }
 export interface ActivityResponse {
+  /** The newest events, at most ACTIVITY_LIMIT (150). */
   items: ActivityItem[];
+  /** How many events the whole log holds, before that cut. */
+  total?: number;
 }
 
 export interface InsightsData {

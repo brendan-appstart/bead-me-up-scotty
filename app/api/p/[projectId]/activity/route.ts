@@ -22,8 +22,9 @@ export async function GET(_req: Request, { params }: Ctx) {
     const repoPath = project && "path" in project ? project.path : null;
     const events = repoPath ? readInteractions(repoPath) : [];
 
-    const items = buildActivity(beads, events, cfg.humanAllowlist).slice(0, 150);
-    return ok({ items });
+    // The feed shows the newest 150; total lets the Agents row say it reads a window.
+    const all = buildActivity(beads, events, cfg.humanAllowlist);
+    return ok({ items: all.slice(0, 150), total: all.length });
   } catch (e) {
     return fail(e);
   }
