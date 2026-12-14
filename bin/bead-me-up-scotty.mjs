@@ -119,22 +119,37 @@ function parseArgs(argv) {
   return opts;
 }
 
-/** Resolve true if `port` can be bound on `host`, else false. */
-function canBind(port, host) {
+/**
+ * Resolve true if `port` can be bound on `host`, else false. With `missingOk`,
+ * an address this machine doesn't have (e.g. ::1 with IPv6 off) counts as free,
+ * since nothing can hold the port there.
+ */
+function canBind(port, host, missingOk = false) {
   return new Promise((resolve) => {
     const srv = net.createServer();
-    srv.once("error", () => resolve(false));
+    srv.once("error", (err) => resolve(missingOk && (err.code === "EADDRNOTAVAIL" || err.code === "EAFNOSUPPORT")));
     srv.once("listening", () => srv.close(() => resolve(true)));
     srv.listen({ port, host });
   });
 }
 
+// Hosts whose URL can reach a program on either loopback address.
+const LOOPBACK_OR_WILDCARD = new Set(["localhost", "127.0.0.1", "::1", "0.0.0.0", "::"]);
+
 /**
- * Resolve true if `port` is free on 0.0.0.0 and on the host Next will bind.
- * `localhost` usually resolves to ::1, which a 0.0.0.0 probe can't see.
+ * Resolve true if Next can bind `port` on `host` and no other program holds it
+ * where that host's URL could lead. On macOS a wildcard probe succeeds even when
+ * another program holds the port on 127.0.0.1 or ::1, and `localhost` resolves
+ * to only one of them, while http://localhost:<port> may reach either. So for
+ * loopback and wildcard hosts, both loopback addresses are probed too.
  */
 async function portFree(port, host) {
-  return (await canBind(port, "0.0.0.0")) && (await canBind(port, host));
+  if (!(await canBind(port, host))) return false;
+  const others = LOOPBACK_OR_WILDCARD.has(host) ? ["0.0.0.0", "127.0.0.1", "::1"] : ["0.0.0.0"];
+  for (const h of others) {
+    if (h !== host && !(await canBind(port, h, true))) return false;
+  }
+  return true;
 }
 
 /**
