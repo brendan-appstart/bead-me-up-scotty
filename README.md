@@ -104,7 +104,10 @@ npm, Docker) are below.
   active, quiet or silent) and a **Pipeline** row (how many beads sit in each Board
   column) double as filters: click a card to toggle it. Actors combine with OR,
   columns with OR, and the two rows with AND. The selection is kept in the URL
-  (`?actor=…&stage=…`), so Back, reload and shared links keep it.
+  (`?actor=…&stage=…`), so Back, reload and shared links keep it. Either row can
+  be folded away; the browser remembers it. The Pipeline follows the Board's
+  columns, custom statuses included, and the Agents row reads the newest 150
+  events.
 - **Human-vs-agent attribution** — every bead and comment shows 👤 (human) or 🤖
   (agent), derived from a configurable human allowlist.
 - **Settings** — repo path, human actor + allowlist, poll interval, and light/dark

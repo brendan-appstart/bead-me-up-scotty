@@ -36,39 +36,65 @@ function cardClass(selected: boolean, dimmed: boolean): string {
   ].join(" ");
 }
 
-export function RowHeader({
+/**
+ * One collapsible row above the feed: a header (toggle, "?" help, aside) and
+ * the cards. A closed row keeps its filters; the chip bar still shows them.
+ */
+export function FilterRowSection({
   label,
   help,
   aside,
+  open,
+  onToggle,
+  children,
 }: {
   label: string;
   /** Rich help, shown in a popover on hover or keyboard focus of the "?". */
   help: React.ReactNode;
   aside?: React.ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
 }) {
+  const bodyId = React.useId();
   return (
-    <div className="mb-[8px] flex items-center gap-[6px]">
-      <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-3)]">{label}</span>
-      <Tooltip.Root>
-        <Tooltip.Trigger
-          delay={150}
-          aria-label={`About the ${label} row`}
-          className="flex h-[15px] w-[15px] cursor-help items-center justify-center rounded-full border border-border text-[9.5px] font-semibold text-[var(--text-3)] hover:text-[var(--text-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]"
+    <div data-activity-section={label}>
+      <div className={`flex items-center gap-[6px] ${open ? "mb-[8px]" : ""}`}>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-controls={bodyId}
+          title={open ? `Hide the ${label} row` : `Show the ${label} row`}
+          className="-ml-[4px] flex items-center gap-[4px] rounded-[6px] px-[4px] py-[2px] text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-3)] hover:bg-[var(--surface-2)] hover:text-[var(--text-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]"
         >
-          ?
-        </Tooltip.Trigger>
-        <Tooltip.Portal>
-          <Tooltip.Positioner side="bottom" align="start" sideOffset={6} className="isolate z-50">
-            <Tooltip.Popup
-              data-activity-help={label}
-              className="flex w-[290px] flex-col gap-[8px] rounded-[10px] border border-border bg-[var(--surface)] p-[12px_14px] text-[12.5px] leading-[1.5] text-[var(--text-2)] shadow-[var(--shadow-lg)]"
-            >
-              {help}
-            </Tooltip.Popup>
-          </Tooltip.Positioner>
-        </Tooltip.Portal>
-      </Tooltip.Root>
-      {aside && <span className="ml-auto text-[11.5px] text-[var(--text-3)]">{aside}</span>}
+          <Icon name="chevron" size={12} className={`transition-transform ${open ? "" : "-rotate-90"}`} />
+          {label}
+        </button>
+        <Tooltip.Root>
+          <Tooltip.Trigger
+            delay={150}
+            aria-label={`About the ${label} row`}
+            className="flex h-[15px] w-[15px] cursor-help items-center justify-center rounded-full border border-border text-[9.5px] font-semibold text-[var(--text-3)] hover:text-[var(--text-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]"
+          >
+            ?
+          </Tooltip.Trigger>
+          <Tooltip.Portal>
+            <Tooltip.Positioner side="bottom" align="start" sideOffset={6} className="isolate z-50">
+              <Tooltip.Popup
+                data-activity-help={label}
+                className="flex w-[290px] flex-col gap-[8px] rounded-[10px] border border-border bg-[var(--surface)] p-[12px_14px] text-[12.5px] leading-[1.5] text-[var(--text-2)] shadow-[var(--shadow-lg)]"
+              >
+                {help}
+              </Tooltip.Popup>
+            </Tooltip.Positioner>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+        {aside && <span className="ml-auto text-[11.5px] text-[var(--text-3)]">{aside}</span>}
+      </div>
+      <div id={bodyId} hidden={!open}>
+        {open && children}
+      </div>
     </div>
   );
 }
@@ -77,11 +103,15 @@ function HelpTitle({ children }: { children: React.ReactNode }) {
   return <div className="text-[13px] font-semibold text-[var(--text)]">{children}</div>;
 }
 
-export function AgentsHelp() {
+export function AgentsHelp({ windowSize }: { windowSize: number | null }) {
   return (
     <>
       <HelpTitle>How this row is built</HelpTitle>
-      <p>One card per person or agent who acted on a bead, most recent first, with their latest action.</p>
+      <p>
+        One card per person or agent who acted on a bead, most recent first, with their latest action.
+        {windowSize !== null &&
+          ` Only the last ${windowSize} events are read, so an actor with nothing in that window has no card.`}
+      </p>
       <ul className="flex flex-col gap-[3px]">
         {(Object.keys(FRESHNESS) as Freshness[]).map((k) => (
           <li key={k} className="flex items-center gap-[7px]">

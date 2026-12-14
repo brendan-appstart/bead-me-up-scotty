@@ -5,9 +5,11 @@ import { useActivity } from "@/hooks/use-beads";
 import { OriginBadge } from "@/components/board/bead-card";
 import { Icon } from "@/components/icons";
 import { avatarColor, initials, relTime, fmtDateTime } from "@/lib/beads-view";
-import { BOARD_COLUMNS, colOf, type BoardColumn } from "@/lib/board-columns";
+import { buildBoardColumns, colOf, type BoardColumn } from "@/lib/board-columns";
+import type { StatusInfo } from "@/lib/schema";
 import { toggleStr } from "@/lib/filters";
 import { useUrlState } from "@/hooks/use-url-state";
+import { useActivitySections } from "@/hooks/use-activity-sections";
 import {
   activityFiltersFromParams,
   emptyActivityFilters,
@@ -25,13 +27,17 @@ import {
   AgentsHelp,
   PipelineCard,
   PipelineHelp,
-  RowHeader,
+  FilterRowSection,
   StageArrow,
 } from "@/components/activity/activity-filter-rows";
 
-/** The stages the Pipeline row shows: the Board's own columns, in order. */
-function pipelineColumns(): BoardColumn[] {
-  return BOARD_COLUMNS;
+/**
+ * The stages the Pipeline row shows: the Board's full column layout for this
+ * project, custom-status columns included, in Board order (as List and Insights
+ * use it). A second layout (e.g. #130's Waiting column) only needs a change here.
+ */
+function pipelineColumns(statuses?: readonly StatusInfo[]): BoardColumn[] {
+  return buildBoardColumns(statuses);
 }
 
 /** Re-render every 30 s so the agents' freshness dots and times stay current. */
@@ -55,12 +61,13 @@ function useNow(intervalMs = 30_000): number {
  * The selection lives in `?actor=` / `?stage=` (see lib/activity-filters.ts).
  */
 export function ActivityView() {
-  const { projectId, openDetail, selectedBeadId, selectBead, beads, index } = useApp();
+  const { projectId, openDetail, selectedBeadId, selectBead, beads, index, meta } = useApp();
   const { data, isLoading } = useActivity(projectId);
   const allItems = React.useMemo(() => data?.items ?? [], [data]);
   const now = useNow();
 
-  const columns = pipelineColumns();
+  const statuses = meta?.statuses;
+  const columns = React.useMemo(() => pipelineColumns(statuses), [statuses]);
   const stageIds = React.useMemo(() => columns.map((c) => c.id), [columns]);
   const { searchParams, updateUrl } = useUrlState();
   const filters = React.useMemo(
@@ -86,19 +93,27 @@ export function ActivityView() {
 
   const agents = React.useMemo(() => summarizeAgents(allItems), [allItems]);
   const pipeline = React.useMemo(
-    () => summarizePipeline(beads, stageIds, (b) => colOf(b, index)),
-    [beads, stageIds, index],
+    () => summarizePipeline(beads, stageIds, (b) => colOf(b, index, statuses)),
+    [beads, stageIds, index, statuses],
   );
   const items = React.useMemo(
     () =>
       // Same beads as the Pipeline counts: an archived or deleted bead has no stage.
       filterActivity(allItems, filters, (id) => {
         const b = index.get(id);
-        return b && !isArchived(b) ? colOf(b, index) : null;
+        return b && !isArchived(b) ? colOf(b, index, statuses) : null;
       }),
-    [allItems, filters, index],
+    [allItems, filters, index, statuses],
   );
   const activeNow = agents.filter((a) => freshness(a.last.at, now) === "active").length;
+  // The feed is the newest slice of the log (see the activity route). When the
+  // log is longer, the Agents row says so: it only knows the actors in the slice.
+  const total = data?.total ?? allItems.length;
+  const windowSize = total > allItems.length ? allItems.length : null;
+  const agentsAside = windowSize
+    ? `${activeNow} active now · last ${windowSize} of ${total.toLocaleString("en-US")} events`
+    : `${activeNow} active now`;
+  const sections = useActivitySections();
   const columnName = (id: string) => columns.find((c) => c.id === id)?.name ?? id;
 
   return (
@@ -114,12 +129,13 @@ export function ActivityView() {
         {(agents.length > 0 || beads.length > 0) && (
           <section aria-label="Activity filters" className="flex flex-col gap-4 border-b border-border px-6 py-4">
             {agents.length > 0 && (
-              <div>
-                <RowHeader
-                  label="Agents"
-                  help={<AgentsHelp />}
-                  aside={`${activeNow} active now`}
-                />
+              <FilterRowSection
+                label="Agents"
+                help={<AgentsHelp windowSize={windowSize} />}
+                aside={agentsAside}
+                open={sections.isOpen("agents")}
+                onToggle={() => sections.toggle("agents")}
+              >
                 <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-1 pt-[2px]">
                   {agents.map((a) => (
                     <AgentCard
@@ -132,15 +148,16 @@ export function ActivityView() {
                     />
                   ))}
                 </div>
-              </div>
+              </FilterRowSection>
             )}
             {beads.length > 0 && (
-              <div>
-                <RowHeader
-                  label="Pipeline"
-                  help={<PipelineHelp />}
-                  aside={filtering ? `${items.length} of ${allItems.length} events` : `${allItems.length} events`}
-                />
+              <FilterRowSection
+                label="Pipeline"
+                help={<PipelineHelp />}
+                aside={filtering ? `${items.length} of ${allItems.length} events` : `${allItems.length} events`}
+                open={sections.isOpen("pipeline")}
+                onToggle={() => sections.toggle("pipeline")}
+              >
                 <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 pt-[2px]">
                   {columns.map((c, i) => {
                     const stage = pipeline[i];
@@ -158,7 +175,7 @@ export function ActivityView() {
                     );
                   })}
                 </div>
-              </div>
+              </FilterRowSection>
             )}
           </section>
         )}
