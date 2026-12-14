@@ -118,7 +118,6 @@ function styledEdges(beads: Bead[], horizontal: boolean): Edge[] {
         id,
         source: horizontal ? dependency.depends_on_id : bead.id,
         target: horizontal ? bead.id : dependency.depends_on_id,
-        animated: blocking,
         style: {
           stroke: blocking ? "#ef4444" : related ? "var(--brand)" : "var(--text-3)",
           strokeWidth: blocking ? 2 : 1.6,
@@ -284,7 +283,7 @@ export function GraphView() {
   const spotlightContext = React.useMemo(() => ({ selected: focusId, active: focus?.all ?? null }), [focusId, focus]);
   const shownEdges = React.useMemo(() => focus ? edges.map(e => {
     const lit = focus.edgeIds.has(e.id) && focus.all.has(e.source) && focus.all.has(e.target);
-    return { ...e, style: { ...e.style, opacity: lit ? 1 : 0.12 }, animated: lit && e.animated };
+    return { ...e, style: { ...e.style, opacity: lit ? 1 : 0.12 } };
   }) : edges, [edges, focus]);
 
 
