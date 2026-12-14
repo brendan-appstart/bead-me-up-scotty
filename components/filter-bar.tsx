@@ -58,7 +58,8 @@ export function FilterBar({
   return (
     <>
       {/* An active search widens the collapsed chip so the clear button fits beside the magnifier. */}
-      <div className={`relative h-9 max-w-[280px] flex-1 ${filters.search ? "min-w-[68px]" : "min-w-9"}`}>
+      {/* data-search-box: globals.css makes this box tall enough for a 44px input on a phone. */}
+      <div data-search-box className={`relative h-9 max-w-[280px] flex-1 ${filters.search ? "min-w-[68px]" : "min-w-9"}`}>
         <div className="absolute inset-y-0 left-0 z-10 flex w-full items-center gap-[7px] overflow-hidden rounded-[9px] border border-border bg-[var(--surface-2)] px-[11px] transition-[width] duration-150 focus-within:z-30 focus-within:w-[280px] focus-within:shadow-lg">
           {/* The label shrinks first when collapsed, hiding the input so no text peeks out beside the clear button. */}
           <label className="flex h-full min-w-0 flex-1 cursor-text items-center gap-[7px] overflow-hidden">
@@ -96,7 +97,7 @@ export function FilterBar({
         </div>
       </div>
 
-      <div className="flex items-center gap-[7px]">
+      <div className="flex flex-wrap items-center gap-[7px]">
         <MultiSelectFilter
           label="Status"
           options={(statusOptions.length ? statusOptions : BUILT_IN_STATUS_INFO).map((s) => ({ value: s.name, label: statusLabel(s.name) }))}

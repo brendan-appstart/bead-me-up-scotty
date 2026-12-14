@@ -223,7 +223,7 @@ export function AppShell({ projectId }: { projectId: string }) {
             <SheetTrigger
               type="button"
               aria-label="Open navigation and project menu"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] border border-border bg-[var(--surface-2)] text-[var(--text-2)] hover:bg-[var(--surface-3)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]"
+              className="tap-target flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] border border-border bg-[var(--surface-2)] text-[var(--text-2)] hover:bg-[var(--surface-3)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]"
             >
               <Menu size={18} aria-hidden="true" />
               <span className="sr-only">Open navigation and project menu</span>
@@ -267,7 +267,7 @@ export function AppShell({ projectId }: { projectId: string }) {
                 <p className="mt-2 text-sm text-muted-foreground">{errorMessage}</p>
                 <Link
                   href="/"
-                  className="mt-4 inline-block rounded-md border px-3 py-1.5 text-sm hover:bg-accent"
+                  className="tap-target mt-4 inline-block rounded-md border px-3 py-1.5 text-sm hover:bg-accent"
                 >
                   ← Back to projects
                 </Link>

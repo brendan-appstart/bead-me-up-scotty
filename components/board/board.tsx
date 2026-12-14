@@ -216,7 +216,7 @@ export function Board() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex flex-shrink-0 items-center gap-3 border-b border-border bg-[var(--surface)] p-[14px_22px]">
+      <header className="flex flex-shrink-0 flex-wrap items-center gap-3 border-b border-border bg-[var(--surface)] p-[14px_22px]">
         <div className="mr-1 flex flex-col gap-px">
           <h1 className="m-0 text-base font-[650] tracking-[-.01em]">Board</h1>
           <span className="text-[11.5px] text-[var(--text-3)]">
@@ -271,7 +271,7 @@ export function Board() {
         {!readOnly && (
           <button
             onClick={() => openCreate()}
-            className="flex h-9 flex-shrink-0 items-center gap-[6px] rounded-[9px] px-[14px] text-[13px] font-[550] text-white"
+            className="tap-target flex h-9 flex-shrink-0 items-center gap-[6px] rounded-[9px] px-[14px] text-[13px] font-[550] text-white"
             style={{ background: "var(--brand)", boxShadow: "0 2px 8px -2px var(--brand)" }}
           >
             <Icon name="plus" size={15} />
@@ -286,7 +286,7 @@ export function Board() {
         </p>
       )}
 
-      <div className="bd-scroll min-h-0 flex-1 overflow-x-auto overflow-y-hidden p-[18px_22px]">
+      <div className="bd-scroll min-h-0 flex-1 overflow-x-auto overflow-y-hidden p-[18px_22px] max-lg:overflow-x-hidden max-lg:overflow-y-auto">
         {loading && beads.length === 0 ? (
           <div className="text-[13px] text-[var(--text-3)]">Loading beads…</div>
         ) : (
@@ -298,7 +298,7 @@ export function Board() {
             onDragEnd={onDragEnd}
             onDragCancel={endDrag}
           >
-            <div className="flex h-full min-h-0 gap-4">
+            <div className="flex h-full min-h-0 gap-4 max-lg:h-auto max-lg:flex-col">
               {shownColumns.map(({ col, cards }) => (
                 <Column
                   key={col.id}
