@@ -62,6 +62,19 @@ export function buildBoardColumns(
   ];
 }
 
+/** Apply a display order without dropping new or unnamed columns. */
+export function orderBoardColumns(columns: BoardColumn[], layout: readonly string[] = []): BoardColumn[] {
+  const pending = new Map(columns.map((column) => [column.id, column]));
+  const ordered: BoardColumn[] = [];
+  for (const id of layout) {
+    const column = pending.get(id);
+    if (!column) continue;
+    ordered.push(column);
+    pending.delete(id);
+  }
+  return [...ordered, ...pending.values()];
+}
+
 export const BOARD_COLUMNS: BoardColumn[] = buildBoardColumns();
 export const COLUMN_ORDER: string[] = BOARD_COLUMNS.map((c) => c.id);
 

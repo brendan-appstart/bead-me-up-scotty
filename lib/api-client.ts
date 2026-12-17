@@ -247,7 +247,12 @@ export const api = {
   // Manual per-column board ordering (stored in app config, not in beads).
   order: {
     get: (projectId: string) =>
-      request<{ orders: Record<string, string[]> }>(`${base(projectId)}/order`),
+      request<{ orders: Record<string, string[]>; layout: string[] }>(`${base(projectId)}/order`),
+    setLayout: (projectId: string, layout: string[]) =>
+      request<{ layout: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/layout`, {
+        method: "PUT",
+        body: JSON.stringify({ layout }),
+      }),
     set: (projectId: string, columnId: string, ids: string[]) =>
       request<{ orders: Record<string, string[]> }>(`${base(projectId)}/order`, {
         method: "PUT",

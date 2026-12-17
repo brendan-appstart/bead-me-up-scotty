@@ -17,7 +17,7 @@ import { arrayMove } from "@dnd-kit/sortable";
 import { Icon } from "@/components/icons";
 import { useApp } from "@/components/app-context";
 import { useSetStatus } from "@/hooks/use-beads";
-import { useOrder, useSetOrder } from "@/hooks/use-order";
+import { useOrder, useSetOrder, useSetBoardLayout } from "@/hooks/use-order";
 import { useBoardPrefs } from "@/hooks/use-board-prefs";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { useUrlState } from "@/hooks/use-url-state";
@@ -26,6 +26,7 @@ import { FilterBar } from "@/components/filter-bar";
 import { matchesFilters, labelOptionsFrom, assigneeOptionsFrom } from "@/lib/filters";
 import {
   buildBoardColumns,
+  orderBoardColumns,
   sortBoardCards,
   type BoardSortMode,
 } from "@/lib/board-columns";
@@ -48,6 +49,7 @@ export function Board() {
   const setStatus = useSetStatus();
   const { data: orderData } = useOrder(projectId);
   const setOrder = useSetOrder(projectId);
+  const setLayout = useSetBoardLayout(projectId);
   const { prefs: boardPrefs, setPrefs: setBoardPrefs } = useBoardPrefs();
   const orders = React.useMemo(() => orderData?.orders ?? {}, [orderData]);
   const { filters, setFilters, showArchived, setShowArchived, clearFilters } =
@@ -55,10 +57,22 @@ export function Board() {
   const { searchParams, updateUrl } = useUrlState();
   const hasCustomStatuses = meta?.statuses?.some((status) => status.custom) ?? false;
   const customOnly = hasCustomStatuses && searchParams.get("columns") === "custom";
-  const boardColumns = React.useMemo(
-    () => buildBoardColumns(meta?.statuses, customOnly),
-    [meta?.statuses, customOnly],
+  const allColumns = React.useMemo(
+    () => orderBoardColumns(buildBoardColumns(meta?.statuses), orderData?.layout),
+    [meta?.statuses, orderData?.layout],
   );
+  const boardColumns = React.useMemo(
+    () => orderBoardColumns(buildBoardColumns(meta?.statuses, customOnly), orderData?.layout),
+    [meta?.statuses, customOnly, orderData?.layout],
+  );
+  const moveColumn = (id: string, neighborId: string) => {
+    const ids = allColumns.map((column) => column.id);
+    const from = ids.indexOf(id);
+    const to = ids.indexOf(neighborId);
+    if (from < 0 || to < 0) return;
+    [ids[from], ids[to]] = [ids[to], ids[from]];
+    setLayout.mutate(ids);
+  };
   const setCustomOnly = (enabled: boolean) => {
     updateUrl((params) => {
       if (enabled) params.set("columns", "custom");
@@ -266,6 +280,29 @@ export function Board() {
             <input type="checkbox" checked={customOnly} onChange={(event) => setCustomOnly(event.target.checked)} />
             Custom statuses only
           </label>
+        )}
+
+        {orderData && (
+          <details className="relative flex-shrink-0 text-[12.5px]">
+            <summary className="cursor-pointer rounded-[9px] border border-border bg-[var(--surface-2)] px-[10px] py-2">
+              Column order
+            </summary>
+            <div className="absolute right-0 z-30 mt-1 w-64 rounded-[9px] border border-border bg-[var(--surface-2)] p-2 shadow-lg">
+              <ol className="max-h-[50vh] overflow-y-auto">
+                {boardColumns.map((column, i) => (
+                  <li key={column.id} className="flex items-center gap-2 px-1 py-1">
+                    <span className="mr-auto">{column.name}</span>
+                    <button type="button" className="px-1 disabled:opacity-30" aria-label={`Move ${column.name} left`}
+                      disabled={setLayout.isPending || i === 0} onClick={() => moveColumn(column.id, boardColumns[i - 1].id)}>←</button>
+                    <button type="button" className="px-1 disabled:opacity-30" aria-label={`Move ${column.name} right`}
+                      disabled={setLayout.isPending || i === boardColumns.length - 1} onClick={() => moveColumn(column.id, boardColumns[i + 1].id)}>→</button>
+                  </li>
+                ))}
+              </ol>
+              <button type="button" className="mt-1 px-1 underline disabled:opacity-30"
+                disabled={setLayout.isPending || !orderData.layout?.length} onClick={() => setLayout.mutate([])}>Reset to default order</button>
+            </div>
+          </details>
         )}
 
         {!readOnly && (
