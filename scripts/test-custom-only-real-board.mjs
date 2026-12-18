@@ -36,7 +36,7 @@ try {
   assert.ok(only.length > 0 && only.every((id) => id.startsWith("status:")), "only custom columns");
   assert.ok(await page.locator("[data-keyboard-bead-id]").count() > 0, "real cards are visible");
 
-  await page.getByRole("checkbox", { name: "Custom statuses only" }).uncheck();
+  await page.getByRole("checkbox", { name: "Custom statuses only" }).click();
   await page.locator('[data-board-column-id="ready"]').waitFor();
   assert.ok((await ids()).includes("ready"), "built-in columns return with the option off");
   await page.goBack();

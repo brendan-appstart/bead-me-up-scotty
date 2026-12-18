@@ -6,7 +6,7 @@ import { toastError } from "@/components/error-toast";
 /** Manual board ordering, scoped per project (stored in app config). */
 export const orderKey = (projectId: string) => ["order", projectId] as const;
 
-type Orders = { orders: Record<string, string[]> };
+type Orders = { orders: Record<string, string[]>; layout: string[] };
 
 export function useOrder(projectId: string) {
   return useQuery({
@@ -28,6 +28,7 @@ export function useSetOrder(projectId: string) {
       const prev = qc.getQueryData<Orders>(KEY);
       qc.setQueryData<Orders>(KEY, (p) => ({
         orders: { ...(p?.orders ?? {}), [columnId]: ids },
+        layout: p?.layout ?? [],
       }));
       return { prev };
     },
@@ -39,5 +40,16 @@ export function useSetOrder(projectId: string) {
       toastError(err);
     },
     onSettled: () => qc.invalidateQueries({ queryKey: KEY }),
+  });
+}
+
+export function useSetBoardLayout(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (layout: string[]) => api.order.setLayout(projectId, layout),
+    onSuccess: ({ layout }) => qc.setQueryData<Orders>(orderKey(projectId), (prev) => ({
+      orders: prev?.orders ?? {}, layout,
+    })),
+    onError: toastError,
   });
 }

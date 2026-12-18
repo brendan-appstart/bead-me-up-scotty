@@ -32,6 +32,7 @@ export interface AppConfig {
    * ordered bead ids. Lets users drag beads within a column to set work order.
    */
   orders: Record<string, Record<string, string[]>>;
+  boardLayouts: Record<string, string[]>;
   /** Opt-in: show the gamification XP/level layer (off by default). */
   gamification: boolean;
   /**
@@ -135,6 +136,7 @@ function defaults(): AppConfig {
     pollIntervalMs: 30000,
     projects: [],
     orders: {},
+    boardLayouts: {},
     gamification: false,
   };
 }
@@ -268,6 +270,10 @@ export function getConfig(): AppConfig {
       onDisk?.orders && typeof onDisk.orders === "object" && !Array.isArray(onDisk.orders)
         ? (onDisk.orders as Record<string, Record<string, string[]>>)
         : {},
+    boardLayouts: onDisk?.boardLayouts && typeof onDisk.boardLayouts === "object" && !Array.isArray(onDisk.boardLayouts)
+      ? Object.fromEntries(Object.entries(onDisk.boardLayouts).filter(([, ids]) =>
+          Array.isArray(ids) && ids.every((id) => typeof id === "string")))
+      : {},
     gamification: typeof onDisk?.gamification === "boolean" ? onDisk.gamification : d.gamification,
     humanActorChosen: onDisk?.humanActorChosen === true,
   };
@@ -349,6 +355,7 @@ export function removeProject(id: string): void {
   const cfg = getConfig();
   cfg.projects = cfg.projects.filter((p) => p.id !== id);
   // Drop any saved board ordering for the removed project so it can't orphan.
+  if (Object.hasOwn(cfg.boardLayouts, id)) delete cfg.boardLayouts[id];
   if (cfg.orders[id]) {
     const rest = { ...cfg.orders };
     delete rest[id];
@@ -394,4 +401,19 @@ export function setColumnOrder(
   cfg.orders = { ...cfg.orders, [projectId]: proj };
   persist(cfg);
   return proj;
+}
+
+/** Display preference only: never edits Beads or the cards' manual order. */
+export function getBoardLayout(projectId: string): string[] {
+  return Object.hasOwn(getConfig().boardLayouts, projectId) ? getConfig().boardLayouts[projectId] : [];
+}
+
+export function setBoardLayout(projectId: string, ids: string[]): string[] {
+  if (!getProject(projectId)) throw new ConfigError("Project not found", "PROJECT_NOT_FOUND");
+  const cfg = getConfig();
+  const next = { ...cfg.boardLayouts, [projectId]: [...new Set(ids)] };
+  if (!ids.length) delete next[projectId];
+  cfg.boardLayouts = next;
+  persist(cfg);
+  return getBoardLayout(projectId);
 }
