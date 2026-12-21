@@ -68,7 +68,7 @@ export function ProjectSwitcher({
           <ChevronsUpDown size={14} className="flex-shrink-0 text-[var(--text-3)]" />
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent className="w-[210px]">
+        <DropdownMenuContent className="w-auto min-w-(--anchor-width) max-w-[min(600px,calc(100vw-24px))]">
           <DropdownMenuLabel>Switch project</DropdownMenuLabel>
 
           {demo && (
