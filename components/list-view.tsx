@@ -23,7 +23,7 @@ import { FilterBar } from "@/components/filter-bar";
 import { useOrder, useSetOrder } from "@/hooks/use-order";
 import { useSetStatus } from "@/hooks/use-beads";
 import { useUrlFilters } from "@/hooks/use-url-filters";
-import { matchesFilters, labelOptionsFrom, assigneeOptionsFrom } from "@/lib/filters";
+import { matchesFilters, facetCounts, labelOptionsFrom, assigneeOptionsFrom } from "@/lib/filters";
 import { buildBoardColumns, colOf } from "@/lib/board-columns";
 import { beadOrigin, originTitle } from "@/lib/attribution";
 import {
@@ -84,14 +84,23 @@ export function ListView() {
     return m;
   }, [beads, index, meta?.statuses]);
 
+  // The beads the list can show at all, before search and the facet filters.
+  const inScope = React.useMemo(
+    () =>
+      beads.filter(
+        (b) => b.issue_type !== "epic" && (showArchived || !(b.labels ?? []).includes("archived")),
+      ),
+    [beads, showArchived],
+  );
+  const counts = React.useMemo(
+    () => facetCounts(inScope, filters, humanAllowlist),
+    [inScope, filters, humanAllowlist],
+  );
+
   // Sort: by board column order, then the column's shared manual rank, then priority.
   const rows = React.useMemo(() => {
-    return beads
-      .filter((b) => {
-        if (b.issue_type === "epic") return false;
-        if (!showArchived && (b.labels ?? []).includes("archived")) return false;
-        return matchesFilters(b, filters, humanAllowlist);
-      })
+    return inScope
+      .filter((b) => matchesFilters(b, filters, humanAllowlist))
       .sort((a, b) => {
         const ca = columnOrder.indexOf(colById.get(a.id) ?? "");
         const cb = columnOrder.indexOf(colById.get(b.id) ?? "");
@@ -110,7 +119,7 @@ export function ListView() {
         if (ea !== eb) return ea - eb;
         return (b.updated_at ?? "").localeCompare(a.updated_at ?? "");
       });
-  }, [beads, filters, showArchived, humanAllowlist, colById, orders, index, columnOrder]);
+  }, [inScope, filters, humanAllowlist, colById, orders, index, columnOrder]);
 
   // Per-column counts for the group headers. Derived from `rows` (not `beads`)
   // so the count always matches what is rendered beneath the header once the
@@ -169,6 +178,7 @@ export function ListView() {
           showArchived={showArchived}
           onShowArchived={setShowArchived}
           onClearAllAction={clearFilters}
+          counts={counts}
         />
 
         {!readOnly && (

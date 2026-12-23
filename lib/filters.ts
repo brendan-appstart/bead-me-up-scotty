@@ -170,6 +170,46 @@ export function matchesFilters(b: Bead, f: Filters, humanAllowlist: string[]): b
   return true;
 }
 
+export type Facet = Exclude<keyof Filters, "search">;
+/** Per facet, option value → bead count. An absent value means zero. */
+export type FacetCounts = Record<Facet, Map<string, number>>;
+
+/** The option values a bead falls under for each facet. */
+const FACET_VALUES: Record<Facet, (b: Bead, humanAllowlist: string[]) => string[]> = {
+  status: (b) => [b.status],
+  type: (b) => [b.issue_type],
+  priority: (b) => [String(b.priority)],
+  origin: (b, humanAllowlist) => [beadOrigin(b, humanAllowlist)],
+  labels: (b) => [...new Set(b.labels ?? [])],
+  assignee: (b) => [beadAssignee(b)],
+};
+
+/**
+ * For each facet option, how many beads would show if it were that facet's only
+ * selection: search and every OTHER facet apply, the facet's own selection does
+ * not, so its counts hold still while its options are toggled. A bead counts
+ * once under each of its labels, so label counts can overlap.
+ */
+export function facetCounts(beads: Bead[], f: Filters, humanAllowlist: string[]): FacetCounts {
+  const count = (facet: Facet) => {
+    const others: Filters = { ...f, [facet]: [] };
+    const counts = new Map<string, number>();
+    for (const b of beads) {
+      if (!matchesFilters(b, others, humanAllowlist)) continue;
+      for (const v of FACET_VALUES[facet](b, humanAllowlist)) counts.set(v, (counts.get(v) ?? 0) + 1);
+    }
+    return counts;
+  };
+  return {
+    status: count("status"),
+    type: count("type"),
+    priority: count("priority"),
+    origin: count("origin"),
+    labels: count("labels"),
+    assignee: count("assignee"),
+  };
+}
+
 /** Immutable toggle of a value in a string array. */
 export function toggleStr(arr: string[], v: string): string[] {
   return arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v];
