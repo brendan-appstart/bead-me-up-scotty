@@ -14,6 +14,8 @@ import {
 export interface FilterOption {
   value: string;
   label: string;
+  /** How many beads the option matches; shown beside the label when given. */
+  count?: number;
 }
 
 /** A dropdown of checkboxes for one multi-select filter facet. */
@@ -59,7 +61,11 @@ export function MultiSelectFilter({
             onCheckedChange={() => onToggle(o.value)}
             closeOnClick={false}
           >
-            {o.label}
+            {/* A long label wraps instead of pushing the count out of the menu. */}
+            <span className={`min-w-0 break-words ${o.count === 0 ? "opacity-50" : ""}`}>{o.label}</span>
+            {o.count !== undefined && (
+              <span className="ml-auto flex-shrink-0 text-[11px] tabular-nums text-[var(--text-3)]">{o.count}</span>
+            )}
           </DropdownMenuCheckboxItem>
         ))}
         {active && (

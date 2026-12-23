@@ -52,7 +52,8 @@ try {
 
   const assignee = () => page.getByRole("button", { name: /^Assignee/ });
   const labels = () => page.getByRole("button", { name: /^Labels/ });
-  const option = (name) => page.getByRole("menuitemcheckbox", { name, exact: true });
+  // The accessible name ends with the option's bead count.
+  const option = (name) => page.getByRole("menuitemcheckbox", { name: new RegExp(`^${name} \\d+$`) });
   const clearAll = () => page.getByTitle("Clear all filters", { exact: true });
   const cardIds = async (view) => {
     const cards = view === "Board" ? page.locator("main section article") : page.locator("main [role=button]");

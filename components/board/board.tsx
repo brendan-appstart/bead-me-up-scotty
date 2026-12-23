@@ -23,10 +23,11 @@ import { useUrlFilters } from "@/hooks/use-url-filters";
 import { useUrlState } from "@/hooks/use-url-state";
 import { isBlocked, childrenCountMap } from "@/lib/beads-view";
 import { FilterBar } from "@/components/filter-bar";
-import { matchesFilters, labelOptionsFrom, assigneeOptionsFrom } from "@/lib/filters";
+import { matchesFilters, facetCounts, labelOptionsFrom, assigneeOptionsFrom } from "@/lib/filters";
 import {
   buildBoardColumns,
   sortBoardCards,
+  type BoardColumn,
   type BoardSortMode,
 } from "@/lib/board-columns";
 import { BeadCardOverlay } from "./bead-card";
@@ -98,16 +99,18 @@ export function Board() {
   const [draggingId, setDraggingId] = React.useState<string | null>(null);
   const [overColumnId, setOverColumnId] = React.useState<string | null>(null);
 
-  const matchFilters = React.useCallback(
-    (b: Bead) => {
-      if (b.issue_type === "epic") return false;
-      if (!showArchived && (b.labels ?? []).includes("archived")) return false;
-      return matchesFilters(b, filters, humanAllowlist);
-    },
-    [filters, showArchived, humanAllowlist],
+  // The beads the board can show at all, before search and the facet filters.
+  const inScope = React.useMemo(
+    () =>
+      beads.filter(
+        (b) => b.issue_type !== "epic" && (showArchived || !(b.labels ?? []).includes("archived")),
+      ),
+    [beads, showArchived],
   );
-
-  const visible = React.useMemo(() => beads.filter(matchFilters), [beads, matchFilters]);
+  const visible = React.useMemo(
+    () => inScope.filter((b) => matchesFilters(b, filters, humanAllowlist)),
+    [inScope, filters, humanAllowlist],
+  );
   const statusesInBoard = React.useMemo(
     () => new Set(boardColumns.map((column) => column.status)),
     [boardColumns],
@@ -115,24 +118,36 @@ export function Board() {
   const hiddenByLayout = customOnly
     ? visible.filter((bead) => !statusesInBoard.has(bead.status)).length
     : 0;
+  const columnShows = React.useCallback(
+    (c: BoardColumn, b: Bead) => {
+      if (!c.test(b, isBlocked(b, index))) return false;
+      // Done column: optionally keep only beads closed within the chosen window.
+      if (c.id !== "done" || doneWindow === null) return true;
+      const t = Date.parse(b.closed_at || b.updated_at || "");
+      return Number.isFinite(t) && t >= now - doneWindow * 86_400_000;
+    },
+    [index, doneWindow, now],
+  );
+  // Only beads some column shows, so a count matches the cards its option leaves.
+  const counts = React.useMemo(
+    () =>
+      facetCounts(
+        inScope.filter((b) => boardColumns.some((c) => columnShows(c, b))),
+        filters,
+        humanAllowlist,
+      ),
+    [inScope, boardColumns, columnShows, filters, humanAllowlist],
+  );
   const columns = React.useMemo(
     () =>
       boardColumns.map((c) => {
-        let cards = visible.filter((b) => c.test(b, isBlocked(b, index)));
-        // Done column: optionally keep only beads closed within the chosen window.
-        if (c.id === "done" && doneWindow !== null) {
-          const cutoff = now - doneWindow * 86_400_000;
-          cards = cards.filter((b) => {
-            const t = Date.parse(b.closed_at || b.updated_at || "");
-            return Number.isFinite(t) && t >= cutoff;
-          });
-        }
+        const cards = visible.filter((b) => columnShows(c, b));
         return {
           col: c,
           cards: sortBoardCards(cards, boardPrefs.sortMode, orders[c.id]),
         };
       }),
-    [visible, index, orders, boardPrefs.sortMode, doneWindow, now, boardColumns],
+    [visible, columnShows, orders, boardPrefs.sortMode, boardColumns],
   );
 
   // Hide the Blocked column when it's empty, unless the user pinned it to always
@@ -233,6 +248,7 @@ export function Board() {
           showArchived={showArchived}
           onShowArchived={setShowArchived}
           onClearAllAction={clearFilters}
+          counts={counts}
         />
 
         <label

@@ -4,14 +4,20 @@ import { Icon } from "@/components/icons";
 import { MultiSelectFilter, type FilterOption } from "@/components/multi-select-filter";
 import { typeLabel, statusLabel, prioLabel } from "@/lib/beads-view";
 import { BEAD_TYPES, BUILT_IN_STATUS_INFO, type StatusInfo } from "@/lib/schema";
-import { type Filters, emptyFilters, toggleStr, toggleNum } from "@/lib/filters";
+import { type Filters, type FacetCounts, emptyFilters, toggleStr, toggleNum } from "@/lib/filters";
+
+/** Attach each option's bead count from its facet's counts. */
+function withCounts(options: FilterOption[], counts: Map<string, number>): FilterOption[] {
+  return options.map((o) => ({ ...o, count: counts.get(o.value) ?? 0 }));
+}
 
 /**
  * Search + multi-select facet filters, shared by the Board and List views so
  * both expose the same controls (status, type, priority, labels, assignee,
  * origin) + archived. Purely presentational: `labelOptions` and
  * `assigneeOptions` are the data-derived facets (the rest come from static
- * enums) and are passed in rather than read from context here.
+ * enums) and are passed in rather than read from context here. `counts` is
+ * shown beside each option: how many beads it matches.
  */
 export function FilterBar({
   filters,
@@ -22,6 +28,7 @@ export function FilterBar({
   showArchived,
   onShowArchived,
   onClearAllAction,
+  counts,
 }: {
   filters: Filters;
   onChange: (f: Filters) => void;
@@ -31,6 +38,7 @@ export function FilterBar({
   showArchived: boolean;
   onShowArchived: (v: boolean) => void;
   onClearAllAction?: () => void;
+  counts: FacetCounts;
 }) {
   const set = (patch: Partial<Filters>) => onChange({ ...filters, ...patch });
   const searchRef = React.useRef<HTMLInputElement>(null);
@@ -99,21 +107,30 @@ export function FilterBar({
       <div className="flex items-center gap-[7px]">
         <MultiSelectFilter
           label="Status"
-          options={(statusOptions.length ? statusOptions : BUILT_IN_STATUS_INFO).map((s) => ({ value: s.name, label: statusLabel(s.name) }))}
+          options={withCounts(
+            (statusOptions.length ? statusOptions : BUILT_IN_STATUS_INFO).map((s) => ({ value: s.name, label: statusLabel(s.name) })),
+            counts.status,
+          )}
           selected={filters.status}
           onToggle={(v) => set({ status: toggleStr(filters.status, v) })}
           onClear={() => set({ status: [] })}
         />
         <MultiSelectFilter
           label="Type"
-          options={BEAD_TYPES.filter((t) => t !== "epic").map((t) => ({ value: t, label: typeLabel(t) }))}
+          options={withCounts(
+            BEAD_TYPES.filter((t) => t !== "epic").map((t) => ({ value: t, label: typeLabel(t) })),
+            counts.type,
+          )}
           selected={filters.type}
           onToggle={(v) => set({ type: toggleStr(filters.type, v) })}
           onClear={() => set({ type: [] })}
         />
         <MultiSelectFilter
           label="Priority"
-          options={[0, 1, 2, 3, 4].map((p) => ({ value: String(p), label: prioLabel(p) }))}
+          options={withCounts(
+            [0, 1, 2, 3, 4].map((p) => ({ value: String(p), label: prioLabel(p) })),
+            counts.priority,
+          )}
           selected={filters.priority.map(String)}
           onToggle={(v) => set({ priority: toggleNum(filters.priority, Number(v)) })}
           onClear={() => set({ priority: [] })}
@@ -121,7 +138,7 @@ export function FilterBar({
         {labelOptions.length > 0 && (
           <MultiSelectFilter
             label="Labels"
-            options={labelOptions}
+            options={withCounts(labelOptions, counts.labels)}
             selected={filters.labels}
             onToggle={(v) => set({ labels: toggleStr(filters.labels, v) })}
             onClear={() => set({ labels: [] })}
@@ -130,7 +147,7 @@ export function FilterBar({
         {assigneeOptions.length > 0 && (
           <MultiSelectFilter
             label="Assignee"
-            options={assigneeOptions}
+            options={withCounts(assigneeOptions, counts.assignee)}
             selected={filters.assignee}
             onToggle={(v) => set({ assignee: toggleStr(filters.assignee, v) })}
             onClear={() => set({ assignee: [] })}
@@ -138,10 +155,13 @@ export function FilterBar({
         )}
         <MultiSelectFilter
           label="Origin"
-          options={[
-            { value: "human", label: "Human" },
-            { value: "agent", label: "Agent" },
-          ]}
+          options={withCounts(
+            [
+              { value: "human", label: "Human" },
+              { value: "agent", label: "Agent" },
+            ],
+            counts.origin,
+          )}
           selected={filters.origin}
           onToggle={(v) => set({ origin: toggleStr(filters.origin, v) })}
           onClear={() => set({ origin: [] })}
